@@ -61,6 +61,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T14 | Hold with TalkBack | TalkBack on: double-tap the stop button stops the alarm (no hold needed) | ⬜ | |
 | T15 | Snooze length | Set an alarm with 10 min snooze; when it rings, the button says "Snooze 10 min until …" and it rings again 10 min later (phone locked) | ⬜ | |
 | T16 | Old alarms snooze 5 min | An alarm saved before this build still snoozes for 5 min | ⬜ | |
+| T17 | Bedtime reminder | Choose 8 h: a notification arrives 8 h before your next alarm; tapping it opens the app and does **not** start the alarm | ⬜ | |
+| T18 | Bedtime follows alarms | Change or switch off an alarm: the "Next reminder" line updates and no reminder comes for the switched-off alarm | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

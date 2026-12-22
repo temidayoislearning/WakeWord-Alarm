@@ -30,6 +30,7 @@ import { MyVoiceRecorder } from '@/components/MyVoiceRecorder';
 import { VoiceModePicker } from '@/components/VoiceModePicker';
 import { HoldToStopButton } from '@/components/HoldToStopButton';
 import { VoiceModeId, getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes';
+import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
 import { acknowledgeDismissedOneTimeAlarms, getDismissedOneTimeAlarms, openNativeAlarmSettings, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
@@ -190,6 +191,8 @@ export default function WakeWordHome() {
   const [recordingExpanded, setRecordingExpanded] = useState(false);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [snoozeMinutes, setSnoozeMinutes] = useState(5);
+  const [bedtimeHours, setBedtimeHours] = useState<number | null>(null);
+  const [bedtimeBlocked, setBedtimeBlocked] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   // isTest marks a "Test ring": it plays like the real alarm but never changes saved alarms.
   const [ringingAlarm, setRingingAlarm] = useState<(WakeAlarm & { isTest?: boolean }) | null>(null);
@@ -644,7 +647,29 @@ export default function WakeWordHome() {
     }, wakeAt - Date.now());
   };
 
+  useEffect(() => {
+    AsyncStorage.getItem('wakeword.bedtime.v1')
+      .then((raw) => { const hours = raw ? Number(JSON.parse(raw).hours) : NaN; if (Number.isFinite(hours) && hours > 0) setBedtimeHours(hours); })
+      .catch(() => undefined);
+  }, []);
+
+  // Keep bedtime reminders in step with the alarms. Only the alarm fields that matter are compared.
+  const bedtimeKey = JSON.stringify(alarms.map((a) => [a.id, a.hour, a.minute, a.days, a.enabled]));
+  useEffect(() => {
+    if (!loaded) return;
+    void rescheduleBedtimeReminders(alarmsRef.current, bedtimeHours)
+      .then((ok) => setBedtimeBlocked(!ok))
+      .catch(() => undefined);
+  }, [loaded, bedtimeHours, bedtimeKey]);
+
+  const chooseBedtime = (hours: number | null) => {
+    setBedtimeHours(hours);
+    void AsyncStorage.setItem('wakeword.bedtime.v1', JSON.stringify({ hours })).catch(() => undefined);
+    void Haptics.selectionAsync().catch(() => undefined);
+  };
+
   const activeAlarms = alarms.filter((alarm) => alarm.enabled);
+  const upcomingBedtime = bedtimeHours ? nextBedtime(alarms, bedtimeHours, now) : null;
   const ringSnoozeMinutes = ringingAlarm?.snoozeMinutes ?? 5;
   const snoozeUntil = new Date(now.getTime() + ringSnoozeMinutes * 60000);
   const snoozeUntilLabel = formatClock(snoozeUntil.getHours(), snoozeUntil.getMinutes());
@@ -759,6 +784,42 @@ export default function WakeWordHome() {
                   ))}
               </View>
             )}
+            {alarms.length > 0 ? (
+              <View style={[styles.bedtimeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <View style={styles.fieldHeading}>
+                  <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
+                    <Feather name="moon" size={15} color={colors.primary} />
+                  </View>
+                  <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Bedtime reminder</Text>
+                  <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>{bedtimeHours ? `${bedtimeHours} h before` : 'Off'}</Text>
+                </View>
+                <View style={styles.dayQuickActions} accessibilityRole="radiogroup">
+                  {([null, ...BEDTIME_OPTIONS] as (number | null)[]).map((value) => (
+                    <Pressable
+                      key={String(value)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: bedtimeHours === value }}
+                      accessibilityLabel={value ? `Remind me ${value} hours before my alarm` : 'No bedtime reminder'}
+                      testID={`bedtime-${value ?? 'off'}`}
+                      onPress={() => chooseBedtime(value)}
+                      style={[styles.quickDayButton, styles.snoozeChoice, {
+                        backgroundColor: bedtimeHours === value ? colors.accent : colors.background,
+                        borderColor: bedtimeHours === value ? colors.primary : colors.border,
+                      }]}
+                    >
+                      <Text style={[styles.quickDayText, { color: colors.foreground }]}>{value ? `${value} h` : 'Off'}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={[styles.fieldHelp, { color: bedtimeBlocked ? colors.destructive : colors.mutedForeground, marginTop: 0 }]}>
+                  {bedtimeBlocked
+                    ? 'Notifications are off for WakeWord. Allow them in Settings to get bedtime reminders.'
+                    : bedtimeHours && upcomingBedtime
+                      ? `Next reminder ${upcomingBedtime.toDateString() === now.toDateString() ? 'tonight' : upcomingBedtime.toDateString() === new Date(now.getTime() + 86400000).toDateString() ? 'tomorrow' : upcomingBedtime.toLocaleDateString(undefined, { weekday: 'long' })} at ${formatClock(upcomingBedtime.getHours(), upcomingBedtime.getMinutes())} ${upcomingBedtime.getHours() >= 12 ? 'PM' : 'AM'}.`
+                      : 'A gentle notification so you get enough sleep before your alarm.'}
+                </Text>
+              </View>
+            ) : null}
           </>
   );
 
@@ -1353,6 +1414,7 @@ const styles = StyleSheet.create({
   alarmRepeat: { fontFamily: 'Inter_400Regular', fontSize: 9 },
   metaDot: { width: 3, height: 3, borderRadius: 2, marginHorizontal: 1, backgroundColor: '#A4AAA4' },
   alarmActions: { alignItems: 'center', gap: 2, marginLeft: 4 },
+  bedtimeCard: { borderWidth: 1, borderRadius: 18, padding: 15, marginTop: 12 },
   snoozeChoice: { flex: 1, alignItems: 'center', borderWidth: 1 },
   testButton: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6 },
   testButtonText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
