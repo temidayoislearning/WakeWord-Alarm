@@ -30,7 +30,14 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
         val days = org.json.JSONObject(raw).optJSONArray("days")
         days == null || days.length() == 0
       }.getOrDefault(false)
-      if (isOneTime) prefs.edit().remove(id).apply()
+      if (isOneTime) {
+        prefs.edit().remove(id).apply()
+        // Let the app switch this alarm off the next time it opens.
+        val dismissedPrefs = context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
+        val dismissed = dismissedPrefs.getStringSet("ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+        dismissed.add(id)
+        dismissedPrefs.edit().putStringSet("ids", dismissed).apply()
+      }
     }
     val settings = runCatching {
       org.json.JSONObject(context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).getString(id, "{}") ?: "{}")

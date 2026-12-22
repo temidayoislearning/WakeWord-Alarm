@@ -28,6 +28,7 @@ class WakeWordAlarmsModule : Module() {
       val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
       val normalizedDays = days.distinct().filter { it in 0..6 }.sorted()
       cancelStored(context, id)
+      clearDismissedMarker(context, id)
       val voiceMode = input["voiceMode"] as? String ?: "focused"
       val recordingUri = input["recordingUri"] as? String
       val voiceId = input["voiceId"] as? String ?: ""
@@ -135,6 +136,20 @@ class WakeWordAlarmsModule : Module() {
       } catch (_: Exception) { false }
     }
 
+    AsyncFunction("getDismissedOneTimeAlarms") {
+      val context = appContext.reactContext ?: return@AsyncFunction emptyList<String>()
+      context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
+        .getStringSet("ids", emptySet())?.toList() ?: emptyList<String>()
+    }
+
+    AsyncFunction("acknowledgeDismissedOneTimeAlarms") { ids: List<String> ->
+      val context = appContext.reactContext ?: return@AsyncFunction
+      val prefs = context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
+      val remaining = prefs.getStringSet("ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+      remaining.removeAll(ids.toSet())
+      prefs.edit().putStringSet("ids", remaining).apply()
+    }
+
     AsyncFunction("cancelAlarm") { id: String ->
       val context = appContext.reactContext ?: return@AsyncFunction
       cancelStored(context, id)
@@ -234,6 +249,12 @@ class WakeWordAlarmsModule : Module() {
     data = Uri.parse("wakeword:///?alarmId=${Uri.encode(id)}")
     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
+  }
+
+  private fun clearDismissedMarker(context: Context, id: String) {
+    val prefs = context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
+    val ids = prefs.getStringSet("ids", emptySet())?.toMutableSet() ?: return
+    if (ids.remove(id)) prefs.edit().putStringSet("ids", ids).apply()
   }
 
   private fun persist(context: Context, id: String, hour: Int, minute: Int, phrase: String, days: List<Int>) {

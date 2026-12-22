@@ -184,9 +184,9 @@ export default function WakeWordHome() {
           Array.isArray(item.days) &&
           Array.isArray(item.notificationIds),
       );
-      // AlarmKit may have stopped a one-time alarm while the app was closed.
+      // A one-time alarm (AlarmKit on iOS, the native receiver on Android) may have fired while the app was closed.
       // Persist first so a failed write does not lose the native dismissal.
-      const dismissed = Platform.OS === 'ios'
+      const dismissed = Platform.OS === 'ios' || Platform.OS === 'android'
         ? await getDismissedOneTimeAlarms().catch(() => [] as string[])
         : [];
       const reconciled = valid.map((alarm) =>
