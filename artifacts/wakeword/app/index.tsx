@@ -37,6 +37,7 @@ type WakeAlarm = {
   voiceMode: VoiceModeId;
   recordingUri?: string;
   voiceId?: string;
+  voiceLanguage?: string;
   days: number[];
   enabled: boolean;
   notificationIds: string[];
@@ -143,6 +144,7 @@ export default function WakeWordHome() {
   const [phrase, setPhrase] = useState('');
   const [voiceMode, setVoiceMode] = useState<VoiceModeId>(DEFAULT_VOICE);
   const [voiceId, setVoiceId] = useState<string | undefined>();
+  const [voiceLanguage, setVoiceLanguage] = useState<string | undefined>();
   const [recordingUri, setRecordingUri] = useState<string | undefined>();
   const [recordingExpanded, setRecordingExpanded] = useState(false);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
@@ -329,7 +331,7 @@ export default function WakeWordHome() {
             speechTimeoutRef.current = setTimeout(speakAgain, selectedVoice.repeatDelayMs);
           }
         },
-      }, ringingAlarm.voiceId);
+      }, ringingAlarm.voiceId, ringingAlarm.voiceLanguage);
     };
     speechLoopRef.current = speakAgain;
     speakAgain();
@@ -405,6 +407,7 @@ export default function WakeWordHome() {
         phrase: cleanPhrase,
         voiceMode,
         voiceId,
+        voiceLanguage,
         recordingUri,
         days: [...days].sort(),
         enabled: true,
@@ -458,6 +461,7 @@ export default function WakeWordHome() {
     setPhrase(alarm.phrase);
     setVoiceMode(alarm.voiceMode);
     setVoiceId(alarm.voiceId);
+    setVoiceLanguage(alarm.voiceLanguage);
     setRecordingUri(alarm.recordingUri);
     setRecordingExpanded(Boolean(alarm.recordingUri));
     setDays([...alarm.days]);
@@ -741,7 +745,7 @@ export default function WakeWordHome() {
             </View>
 
             <View style={styles.formSection}>
-              <VoiceModePicker value={voiceMode} onChange={setVoiceMode} voiceId={voiceId} onVoiceChange={setVoiceId} phrase={phrase} colors={colors} />
+              <VoiceModePicker value={voiceMode} onChange={setVoiceMode} voiceId={voiceId} voiceLanguage={voiceLanguage} onVoiceChange={(id, language) => { setVoiceId(id); setVoiceLanguage(language); }} phrase={phrase} colors={colors} />
             </View>
 
             <View style={styles.formSection}>
@@ -871,6 +875,7 @@ export default function WakeWordHome() {
                   setIsPM(false);
                   setVoiceMode('focused');
                   setVoiceId(undefined);
+                  setVoiceLanguage(undefined);
                 }}
                 style={styles.cancelEdit}
               >
