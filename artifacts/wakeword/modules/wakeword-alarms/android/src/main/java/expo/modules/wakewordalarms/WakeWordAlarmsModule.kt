@@ -34,7 +34,7 @@ class WakeWordAlarmsModule : Module() {
       val voiceId = input["voiceId"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
         .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).toString()).apply()
-      persist(context, id, hour, minute, phrase, normalizedDays)
+      persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
       val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
       if (!allowed) {
         return@AsyncFunction mapOf(
@@ -81,7 +81,12 @@ class WakeWordAlarmsModule : Module() {
         "scheduled" to true,
         "permissionGranted" to true,
         "platform" to "android",
-        "reason" to if (fullScreenAllowed) null else "The alarm is scheduled, but Android full-screen access is off. Enable it for WakeWord to open its spoken alarm over the lock screen."
+        "reason" to when {
+          (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).getStreamVolume(android.media.AudioManager.STREAM_ALARM) == 0 ->
+            "The alarm is scheduled, but your phone's alarm volume is turned all the way down, so it will be silent. Raise it in Sound settings."
+          !fullScreenAllowed -> "The alarm is scheduled, but Android full-screen access is off. Enable it for WakeWord to open its spoken alarm over the lock screen."
+          else -> null
+        }
       )
     }
 
@@ -159,18 +164,7 @@ class WakeWordAlarmsModule : Module() {
       val context = appContext.reactContext ?: return@AsyncFunction false
       val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) return@AsyncFunction false
-      val snoozeId = "$id-snooze"
-      val requestCode = stableRequestCode(snoozeId, -1)
-      val fire = Intent(context, WakeWordAlarmReceiver::class.java).apply {
-        action = "${context.packageName}.WAKEWORD_SNOOZE"
-        data = Uri.parse("wakeword-snooze://$id")
-        putExtra("alarmId", id)
-        putExtra("phrase", phrase)
-        putExtra("day", -1)
-      }
-      val pending = PendingIntent.getBroadcast(context, requestCode, fire, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-      val show = PendingIntent.getActivity(context, requestCode + 1, ringIntent(context, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-      manager.setAlarmClock(AlarmManager.AlarmClockInfo(System.currentTimeMillis() + 5 * 60 * 1000, show), pending)
+      scheduleSnoozeAt(context, id, phrase, System.currentTimeMillis() + 5 * 60 * 1000)
       true
     }
 
@@ -257,10 +251,10 @@ class WakeWordAlarmsModule : Module() {
     if (ids.remove(id)) prefs.edit().putStringSet("ids", ids).apply()
   }
 
-  private fun persist(context: Context, id: String, hour: Int, minute: Int, phrase: String, days: List<Int>) {
+  private fun persist(context: Context, id: String, hour: Int, minute: Int, phrase: String, days: List<Int>, triggerAt: Long) {
     val prefs = context.getSharedPreferences("wakeword-native-alarms", Context.MODE_PRIVATE)
     val item = org.json.JSONObject().put("hour", hour).put("minute", minute).put("phrase", phrase)
-      .put("days", org.json.JSONArray(days))
+      .put("days", org.json.JSONArray(days)).put("triggerAt", triggerAt)
     prefs.edit().putString(id, item.toString()).apply()
   }
 
@@ -274,6 +268,7 @@ class WakeWordAlarmsModule : Module() {
     }
     PendingIntent.getBroadcast(context, stableRequestCode("$id-snooze", -1), snooze,
       PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let(manager::cancel)
+    context.getSharedPreferences("wakeword-snoozes", Context.MODE_PRIVATE).edit().remove(id).apply()
     val raw = prefs.getString(id, null) ?: return
     val item = org.json.JSONObject(raw)
     val days = item.optJSONArray("days")

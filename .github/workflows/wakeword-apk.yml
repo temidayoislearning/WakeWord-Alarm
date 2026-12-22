@@ -31,6 +31,9 @@ jobs:
       - name: Generate Android app
         run: pnpm exec expo prebuild --clean --platform android --no-install
         working-directory: artifacts/wakeword
+      - name: Give each build a higher version code so it can update an installed copy
+        run: sed -i "s/versionCode 1$/versionCode $((100 + ${{ github.run_number }}))/" android/app/build.gradle && grep -n versionCode android/app/build.gradle
+        working-directory: artifacts/wakeword
       - name: Build installable preview
         run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --max-workers=2
         working-directory: artifacts/wakeword/android

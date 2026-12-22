@@ -33,6 +33,7 @@ class WakeWordAlarmAudioService : Service() {
   private var phrase = ""
   private var delayMs = 900L
   private var utteranceSequence = 0
+  @Volatile private var speechStarted = false
   private var wakeLock: PowerManager.WakeLock? = null
   private var focusRequest: AudioFocusRequest? = null
 
@@ -124,7 +125,7 @@ class WakeWordAlarmAudioService : Service() {
         setPitch(pitch)
         setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-          override fun onStart(utteranceId: String?) {}
+          override fun onStart(utteranceId: String?) { speechStarted = true }
           override fun onDone(utteranceId: String?) { handler.post { utteranceSequence++; handler.postDelayed({ speakAgain() }, delayMs) } }
           @Deprecated("Deprecated in Java")
           override fun onError(utteranceId: String?) { handler.post { playFallback() } }
@@ -137,15 +138,17 @@ class WakeWordAlarmAudioService : Service() {
   private fun speakAgain() {
     if (!active || player != null) return
     val sequence = ++utteranceSequence
+    speechStarted = false
     val result = tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "wakeword-alarm") ?: TextToSpeech.ERROR
     if (result == TextToSpeech.ERROR) {
       playFallback()
       return
     }
-    // Some online engines do not report an error when a request stalls.
+    // Some online engines do not report an error when a request stalls. If speech has not
+    // started within 8 seconds, switch to the fallback tone so the alarm is never silent.
     handler.postDelayed({
-      if (active && player == null && utteranceSequence == sequence) playFallback()
-    }, 15000)
+      if (active && player == null && utteranceSequence == sequence && !speechStarted) playFallback()
+    }, 8000)
   }
 
   private fun playFallback() {
