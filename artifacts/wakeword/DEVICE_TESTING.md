@@ -33,6 +33,30 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | 14 | Update keeps alarms | Install new build over old: alarms still listed and ring | ⬜ | |
 | 15 | Battery optimization (Samsung/Xiaomi/Oppo) | Overnight alarm with default battery settings | ⬜ | |
 
+### Language picker (PR #3)
+| # | Test | How | Result | Date / phone / build |
+|---|------|-----|--------|----------------------|
+| L1 | Languages listed | Open Language: are your phone's languages there, with voice counts and offline/online? | ⬜ | |
+| L2 | Accents follow language | Pick a non-English language: Accent & voice shows only that language | ⬜ | |
+| L3 | No translation note | A non-English language shows "WakeWord doesn't translate…" | ⬜ | |
+| L4 | Preview speaks the language | Type a phrase in that language, tap Listen | ⬜ | |
+| L5 | Alarm rings in that language | Set the alarm, lock the phone, let it ring | ⬜ | |
+| L6 | Old alarms unchanged | An alarm made before this build still rings in its English voice | ⬜ | |
+
+### Layout and colour themes (PR #4)
+| # | Test | How | Result | Date / phone / build |
+|---|------|-----|--------|----------------------|
+| T1 | Next alarm card | With an alarm on, the top card shows the right time and countdown | ⬜ | |
+| T2 | Alarms before the form | With saved alarms, "Your alarms" comes before "New alarm" | ⬜ | |
+| T3 | Tap to edit | Tap an alarm or the Next alarm card: screen scrolls to "Edit alarm" with its details filled in | ⬜ | |
+| T4 | Phrase ideas | Empty phrase: tap an idea, it fills the box and Set alarm turns on | ⬜ | |
+| T5 | Each theme | Droplet button: try Lavender, Sunrise, Ocean, Forest. Is all text easy to read? | ⬜ | |
+| T6 | Light / Dark / Auto | Try each; Auto follows the phone's dark mode setting | ⬜ | |
+| T7 | Status bar readable | Clock and battery icons at the top visible in light and dark | ⬜ | |
+| T8 | Theme remembered | Pick a theme, close the app fully, reopen | ⬜ | |
+| T9 | Ring screen in each theme | Let an alarm ring in a dark and a light theme: Stop and Snooze easy to see | ⬜ | |
+| T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
+
 ## Known limits (not bugs)
 - After a reboot, alarms can't ring until the phone has been unlocked once.
 - iOS: the system alarm (AlarmKit, iOS 26.1+) can't speak the phrase or play the
