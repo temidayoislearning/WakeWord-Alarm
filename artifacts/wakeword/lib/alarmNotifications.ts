@@ -14,6 +14,7 @@ export type SchedulableWakeAlarm = {
   recordingUri?: string;
   voiceId?: string;
   voiceLanguage?: string;
+  snoozeMinutes?: number;
 };
 
 export type AlarmScheduleResult = {

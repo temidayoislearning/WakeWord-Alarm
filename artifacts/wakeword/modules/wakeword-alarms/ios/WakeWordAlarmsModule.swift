@@ -53,8 +53,11 @@ public struct WakeWordSnoozeIntent: LiveActivityIntent {
 }
 
 @available(iOS 26.1, *)
-private func scheduleWakeWordSnooze(alarmID: String, phrase: String) async throws {
+private func scheduleWakeWordSnooze(alarmID: String, phrase: String, minutes: Int? = nil) async throws {
   let manager = AlarmManager.shared
+  // The lock-screen Snooze button runs without the app, so the length saved with the alarm is used.
+  let stored = UserDefaults.standard.integer(forKey: "wakeword.snoozeMinutes.\(alarmID)")
+  let snoozeMinutes = min(max(minutes ?? (stored > 0 ? stored : 5), 1), 60)
   let sourceID = wakeWordAlarmID(alarmID)
   if try manager.alarms.contains(where: { $0.id == sourceID }) {
     // The app may already have stopped the ringing system alarm.
@@ -80,7 +83,7 @@ private func scheduleWakeWordSnooze(alarmID: String, phrase: String) async throw
   )
   let snoozeConfiguration = AlarmManager.AlarmConfiguration<WakeWordAlarmMetadata>(
     countdownDuration: nil,
-    schedule: .fixed(Date().addingTimeInterval(5 * 60)),
+    schedule: .fixed(Date().addingTimeInterval(TimeInterval(snoozeMinutes * 60))),
     attributes: attributes,
     stopIntent: wakeWordStopIntent(alarmID),
     secondaryIntent: WakeWordSnoozeIntent(alarmID: alarmID, phrase: phrase),
@@ -123,6 +126,7 @@ public final class WakeWordAlarmsModule: Module {
       let minute = input["minute"] as? Int ?? 0
       let phrase = input["phrase"] as? String ?? "Wake up"
       let days = input["days"] as? [Int] ?? []
+      let snoozeMinutes = (input["snoozeMinutes"] as? NSNumber)?.intValue ?? 5
       let manager = AlarmManager.shared
       let authorization = try await manager.requestAuthorization()
       guard authorization == .authorized else {
@@ -138,6 +142,7 @@ public final class WakeWordAlarmsModule: Module {
       let id = wakeWordAlarmID(alarmID)
       let defaults = UserDefaults.standard
       defaults.removeObject(forKey: "wakeword.dismissed.\(alarmID)")
+      defaults.set(snoozeMinutes, forKey: "wakeword.snoozeMinutes.\(alarmID)")
       if days.isEmpty {
         defaults.set(UUID().uuidString, forKey: "wakeword.oneTimeToken.\(alarmID)")
       } else {
@@ -184,9 +189,9 @@ public final class WakeWordAlarmsModule: Module {
       return ["available": true, "scheduled": true, "permissionGranted": true, "platform": "ios"]
     }
 
-    AsyncFunction("snoozeAlarm") { (alarmID: String, phrase: String) async throws -> Bool in
+    AsyncFunction("snoozeAlarm") { (alarmID: String, phrase: String, minutes: Int?) async throws -> Bool in
       guard #available(iOS 26.1, *) else { return false }
-      try await scheduleWakeWordSnooze(alarmID: alarmID, phrase: phrase)
+      try await scheduleWakeWordSnooze(alarmID: alarmID, phrase: phrase, minutes: minutes)
       return true
     }
 

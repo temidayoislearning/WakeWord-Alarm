@@ -59,6 +59,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T12 | Ring screen readable | Real alarm: big time and phrase readable half-asleep; "Snooze … until" shows the right time | ⬜ | |
 | T13 | Hold to stop | Ringing: a quick tap does nothing; holding ~1.5 s fills the bar, buzzes and stops. Letting go early resets it | ⬜ | |
 | T14 | Hold with TalkBack | TalkBack on: double-tap the stop button stops the alarm (no hold needed) | ⬜ | |
+| T15 | Snooze length | Set an alarm with 10 min snooze; when it rings, the button says "Snooze 10 min until …" and it rings again 10 min later (phone locked) | ⬜ | |
+| T16 | Old alarms snooze 5 min | An alarm saved before this build still snoozes for 5 min | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

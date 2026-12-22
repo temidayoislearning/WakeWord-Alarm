@@ -11,6 +11,8 @@ export type NativeAlarmInput = {
   voiceId?: string;
   /** BCP-47 tag of the chosen voice, e.g. fr-FR. Lets the alarm keep the language if that voice disappears. */
   voiceLanguage?: string;
+  /** Minutes until a snoozed alarm rings again: 5, 10 or 15. Defaults to 5. */
+  snoozeMinutes?: number;
 };
 
 export type DeviceVoice = {
@@ -37,7 +39,7 @@ type WakeWordAlarmsNative = {
   startAlarmAudio?(alarm: NativeAlarmInput): Promise<boolean>;
   syncAlarmAudioSettings?(alarm: NativeAlarmInput): Promise<void>;
   getAccentVoices?(): Promise<DeviceVoice[]>;
-  snoozeAlarm(id: string, phrase: string): Promise<boolean>;
+  snoozeAlarm(id: string, phrase: string, minutes?: number | null): Promise<boolean>;
   stopRinging(id: string): Promise<void>;
   requestAlarmPermission(): Promise<boolean>;
   openAlarmSettings(): Promise<void>;
@@ -76,9 +78,9 @@ export async function cancelNativeAlarm(id: string) {
   if (module) await module.cancelAlarm(id);
 }
 
-export async function snoozeNativeAlarm(id: string, phrase: string) {
+export async function snoozeNativeAlarm(id: string, phrase: string, minutes = 5) {
   const module = getNativeModule();
-  return module ? module.snoozeAlarm(id, phrase) : false;
+  return module ? module.snoozeAlarm(id, phrase, minutes) : false;
 }
 
 export async function stopNativeRinging(id: string) {

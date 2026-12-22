@@ -43,6 +43,8 @@ type WakeAlarm = {
   voiceId?: string;
   voiceLanguage?: string;
   days: number[];
+  /** 5, 10 or 15. Older saved alarms have none and use 5. */
+  snoozeMinutes?: number;
   enabled: boolean;
   notificationIds: string[];
 };
@@ -187,6 +189,7 @@ export default function WakeWordHome() {
   const [recordingUri, setRecordingUri] = useState<string | undefined>();
   const [recordingExpanded, setRecordingExpanded] = useState(false);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
+  const [snoozeMinutes, setSnoozeMinutes] = useState(5);
   const [editingId, setEditingId] = useState<string | null>(null);
   // isTest marks a "Test ring": it plays like the real alarm but never changes saved alarms.
   const [ringingAlarm, setRingingAlarm] = useState<(WakeAlarm & { isTest?: boolean }) | null>(null);
@@ -450,6 +453,7 @@ export default function WakeWordHome() {
         voiceLanguage,
         recordingUri,
         days: [...days].sort(),
+        snoozeMinutes,
         enabled: true,
         notificationIds: [],
       };
@@ -510,6 +514,7 @@ export default function WakeWordHome() {
     setRecordingUri(alarm.recordingUri);
     setRecordingExpanded(Boolean(alarm.recordingUri));
     setDays([...alarm.days]);
+    setSnoozeMinutes(alarm.snoozeMinutes ?? 5);
     void Haptics.selectionAsync().catch(() => undefined);
     // The form sits below the alarm list, so bring it into view.
     requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: Math.max(formYRef.current - 12, 0), animated: true }));
@@ -606,9 +611,9 @@ export default function WakeWordHome() {
     setNativeVoiceActive(false);
     setRingingAlarm(null);
 
-    const wakeAt = Date.now() + 5 * 60 * 1000;
+    const wakeAt = Date.now() + (alarm.snoozeMinutes ?? 5) * 60 * 1000;
     await stopNativeRinging(alarm.id).catch(() => undefined);
-    const nativeSnoozeScheduled = await snoozeNativeAlarm(alarm.id, alarm.phrase).catch(() => false);
+    const nativeSnoozeScheduled = await snoozeNativeAlarm(alarm.id, alarm.phrase, alarm.snoozeMinutes ?? 5).catch(() => false);
     try {
       if (!nativeSnoozeScheduled) {
         const permission = await Notifications.getPermissionsAsync();
@@ -640,6 +645,9 @@ export default function WakeWordHome() {
   };
 
   const activeAlarms = alarms.filter((alarm) => alarm.enabled);
+  const ringSnoozeMinutes = ringingAlarm?.snoozeMinutes ?? 5;
+  const snoozeUntil = new Date(now.getTime() + ringSnoozeMinutes * 60000);
+  const snoozeUntilLabel = formatClock(snoozeUntil.getHours(), snoozeUntil.getMinutes());
   const greeting = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const headerTop = Platform.OS === 'web' ? Math.max(insets.top, 67) : 0;
   const footerInset = Platform.OS === 'web' ? 34 : insets.bottom;
@@ -1063,6 +1071,34 @@ export default function WakeWordHome() {
               </View>
             </View>
 
+            <View style={styles.formSection}>
+              <View style={styles.fieldHeading}>
+                <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
+                  <Feather name="moon" size={15} color={colors.primary} />
+                </View>
+                <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Snooze length</Text>
+                <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>{snoozeMinutes} min</Text>
+              </View>
+              <View style={styles.dayQuickActions} accessibilityRole="radiogroup">
+                {[5, 10, 15].map((value) => (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: snoozeMinutes === value }}
+                    accessibilityLabel={`Snooze for ${value} minutes`}
+                    testID={`snooze-${value}`}
+                    onPress={() => { setSnoozeMinutes(value); void Haptics.selectionAsync().catch(() => undefined); }}
+                    style={[styles.quickDayButton, styles.snoozeChoice, {
+                      backgroundColor: snoozeMinutes === value ? colors.accent : colors.card,
+                      borderColor: snoozeMinutes === value ? colors.primary : colors.border,
+                    }]}
+                  >
+                    <Text style={[styles.quickDayText, { color: colors.foreground }]}>{value} min</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
             <Pressable
               accessibilityRole="button"
               testID="set-alarm"
@@ -1100,6 +1136,7 @@ export default function WakeWordHome() {
                   setPhrase('');
                   setRecordingUri(undefined);
                   setDays([0, 1, 2, 3, 4]);
+                  setSnoozeMinutes(5);
                   setHour12(7);
                   setMinute(0);
                   setIsPM(false);
@@ -1170,7 +1207,7 @@ export default function WakeWordHome() {
             {ringingAlarm.isTest ? null : (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Snooze 5 minutes. Rings again at ${formatClock(new Date(now.getTime() + 5 * 60000).getHours(), new Date(now.getTime() + 5 * 60000).getMinutes())}`}
+                accessibilityLabel={`Snooze ${ringSnoozeMinutes} minutes. Rings again at ${snoozeUntilLabel}`}
                 testID="snooze-alarm"
                 onPress={() => void snoozeAlarm()}
                 style={({ pressed }) => [
@@ -1179,9 +1216,9 @@ export default function WakeWordHome() {
                 ]}
               >
                 <Feather name="clock" size={19} color={colors.ringText} />
-                <Text style={[styles.snoozeText, { color: colors.ringText }]}>Snooze 5 min</Text>
+                <Text style={[styles.snoozeText, { color: colors.ringText }]}>Snooze {ringSnoozeMinutes} min</Text>
                 <Text style={[styles.snoozeUntil, { color: colors.ringMuted }]}>
-                  until {formatClock(new Date(now.getTime() + 5 * 60000).getHours(), new Date(now.getTime() + 5 * 60000).getMinutes())}
+                  until {snoozeUntilLabel}
                 </Text>
               </Pressable>
             )}
@@ -1316,6 +1353,7 @@ const styles = StyleSheet.create({
   alarmRepeat: { fontFamily: 'Inter_400Regular', fontSize: 9 },
   metaDot: { width: 3, height: 3, borderRadius: 2, marginHorizontal: 1, backgroundColor: '#A4AAA4' },
   alarmActions: { alignItems: 'center', gap: 2, marginLeft: 4 },
+  snoozeChoice: { flex: 1, alignItems: 'center', borderWidth: 1 },
   testButton: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6 },
   testButtonText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   deleteButton: { paddingHorizontal: 12, paddingVertical: 8 },

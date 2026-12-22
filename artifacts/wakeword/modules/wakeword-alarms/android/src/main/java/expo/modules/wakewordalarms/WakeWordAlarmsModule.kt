@@ -174,11 +174,13 @@ class WakeWordAlarmsModule : Module() {
       cancelStored(context, id)
     }
 
-    AsyncFunction("snoozeAlarm") { id: String, phrase: String ->
+    AsyncFunction("snoozeAlarm") { id: String, phrase: String, minutes: Int? ->
       val context = appContext.reactContext ?: return@AsyncFunction false
       val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) return@AsyncFunction false
-      scheduleSnoozeAt(context, id, phrase, System.currentTimeMillis() + 5 * 60 * 1000)
+      // Snooze length is chosen per alarm (5, 10 or 15 min); older callers send none and get 5.
+      val snoozeMinutes = (minutes ?: 5).coerceIn(1, 60)
+      scheduleSnoozeAt(context, id, phrase, System.currentTimeMillis() + snoozeMinutes * 60 * 1000L)
       true
     }
 
