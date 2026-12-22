@@ -8,12 +8,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -31,6 +33,9 @@ class WakeWordAlarmAudioService : Service() {
   private var phrase = ""
   private var delayMs = 900L
   private var utteranceSequence = 0
+  @Volatile private var speechStarted = false
+  private var wakeLock: PowerManager.WakeLock? = null
+  private var focusRequest: AudioFocusRequest? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -66,6 +71,8 @@ class WakeWordAlarmAudioService : Service() {
       .build()
     startForeground(id.hashCode().let { if (it == 0) 1 else it }, notification)
 
+    acquireWakeLock()
+    requestAudioFocus()
     if (!uri.isNullOrBlank() && playRecording(uri)) return START_NOT_STICKY
     startSpeech(mode, voiceId)
     return START_NOT_STICKY
@@ -118,7 +125,7 @@ class WakeWordAlarmAudioService : Service() {
         setPitch(pitch)
         setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-          override fun onStart(utteranceId: String?) {}
+          override fun onStart(utteranceId: String?) { speechStarted = true }
           override fun onDone(utteranceId: String?) { handler.post { utteranceSequence++; handler.postDelayed({ speakAgain() }, delayMs) } }
           @Deprecated("Deprecated in Java")
           override fun onError(utteranceId: String?) { handler.post { playFallback() } }
@@ -131,15 +138,17 @@ class WakeWordAlarmAudioService : Service() {
   private fun speakAgain() {
     if (!active || player != null) return
     val sequence = ++utteranceSequence
+    speechStarted = false
     val result = tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "wakeword-alarm") ?: TextToSpeech.ERROR
     if (result == TextToSpeech.ERROR) {
       playFallback()
       return
     }
-    // Some online engines do not report an error when a request stalls.
+    // Some online engines do not report an error when a request stalls. If speech has not
+    // started within 8 seconds, switch to the fallback tone so the alarm is never silent.
     handler.postDelayed({
-      if (active && player == null && utteranceSequence == sequence) playFallback()
-    }, 15000)
+      if (active && player == null && utteranceSequence == sequence && !speechStarted) playFallback()
+    }, 8000)
   }
 
   private fun playFallback() {
@@ -157,8 +166,56 @@ class WakeWordAlarmAudioService : Service() {
     } catch (_: Exception) {}
   }
 
+  // Keep the CPU awake so speech and playback continue on a locked phone.
+  // The timeout is a safety net; it is released as soon as the alarm stops.
+  private fun acquireWakeLock() {
+    releaseWakeLock()
+    runCatching {
+      val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+      wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WakeWord:alarm").apply {
+        setReferenceCounted(false)
+        acquire(30 * 60 * 1000L)
+      }
+    }
+  }
+
+  private fun releaseWakeLock() {
+    runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+    wakeLock = null
+  }
+
+  private fun requestAudioFocus() {
+    runCatching {
+      val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE).setAudioAttributes(attrs).build()
+        focusRequest = request
+        audioManager.requestAudioFocus(request)
+      } else {
+        @Suppress("DEPRECATION")
+        audioManager.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+      }
+    }
+  }
+
+  private fun abandonAudioFocus() {
+    runCatching {
+      val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+      } else {
+        @Suppress("DEPRECATION")
+        audioManager.abandonAudioFocus(null)
+      }
+    }
+    focusRequest = null
+  }
+
   private fun stopAudio() {
     active = false
+    releaseWakeLock()
+    abandonAudioFocus()
     handler.removeCallbacksAndMessages(null)
     tts?.stop()
     tts?.shutdown()

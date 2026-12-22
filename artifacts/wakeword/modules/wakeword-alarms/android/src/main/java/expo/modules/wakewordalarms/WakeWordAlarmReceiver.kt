@@ -17,6 +17,9 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val id = intent.getStringExtra("alarmId") ?: return
     val phrase = intent.getStringExtra("phrase") ?: "Wake up"
+    if (intent.action == "${context.packageName}.WAKEWORD_SNOOZE") {
+      context.getSharedPreferences("wakeword-snoozes", Context.MODE_PRIVATE).edit().remove(id).apply()
+    }
     val hour = intent.getIntExtra("hour", -1)
     val minute = intent.getIntExtra("minute", -1)
     val day = intent.getIntExtra("day", -1)
@@ -30,7 +33,14 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
         val days = org.json.JSONObject(raw).optJSONArray("days")
         days == null || days.length() == 0
       }.getOrDefault(false)
-      if (isOneTime) prefs.edit().remove(id).apply()
+      if (isOneTime) {
+        prefs.edit().remove(id).apply()
+        // Let the app switch this alarm off the next time it opens.
+        val dismissedPrefs = context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
+        val dismissed = dismissedPrefs.getStringSet("ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+        dismissed.add(id)
+        dismissedPrefs.edit().putStringSet("ids", dismissed).apply()
+      }
     }
     val settings = runCatching {
       org.json.JSONObject(context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).getString(id, "{}") ?: "{}")
@@ -116,11 +126,39 @@ class WakeWordAlarmBootReceiver : BroadcastReceiver() {
     val prefs = context.getSharedPreferences("wakeword-native-alarms", Context.MODE_PRIVATE)
     val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) return
+    val now = System.currentTimeMillis()
+    // Restore snoozes that are still pending; tell the user about ones that were missed.
+    val snoozePrefs = context.getSharedPreferences("wakeword-snoozes", Context.MODE_PRIVATE)
+    for ((id, raw) in snoozePrefs.all) {
+      if (raw !is String) continue
+      runCatching {
+        val item = org.json.JSONObject(raw)
+        val triggerAt = item.getLong("triggerAt")
+        val phrase = item.optString("phrase", "Wake up")
+        if (triggerAt > now) {
+          scheduleSnoozeAt(context, id, phrase, triggerAt)
+        } else {
+          snoozePrefs.edit().remove(id).apply()
+          postMissedAlarmNotification(context, id, phrase)
+        }
+      }
+    }
     for ((id, raw) in prefs.all) {
       if (raw !is String) continue
       runCatching {
         val item = org.json.JSONObject(raw)
         val days = item.optJSONArray("days")
+        val triggerAt = item.optLong("triggerAt", 0L)
+        if ((days == null || days.length() == 0) && triggerAt in 1 until now) {
+          // A one-time alarm passed while the phone was off. Don't silently move it to tomorrow.
+          prefs.edit().remove(id).apply()
+          val dismissedPrefs = context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
+          val dismissed = dismissedPrefs.getStringSet("ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+          dismissed.add(id)
+          dismissedPrefs.edit().putStringSet("ids", dismissed).apply()
+          postMissedAlarmNotification(context, id, item.optString("phrase", "Wake up"))
+          return@runCatching
+        }
         val records = if (days == null || days.length() == 0) listOf(-1) else (0 until days.length()).map { days.getInt(it) }
         for (day in records) {
           val code = stableRequestCodeFor(id, day)
@@ -135,9 +173,52 @@ class WakeWordAlarmBootReceiver : BroadcastReceiver() {
           }
           val pending = PendingIntent.getBroadcast(context, code, fire, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
           val show = PendingIntent.getActivity(context, code + 1, ringIntentFor(context, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-          manager.setAlarmClock(AlarmManager.AlarmClockInfo(nextOccurrenceFor(System.currentTimeMillis(), item.optInt("hour"), item.optInt("minute"), day), show), pending)
+          val next = nextOccurrenceFor(System.currentTimeMillis(), item.optInt("hour"), item.optInt("minute"), day)
+          manager.setAlarmClock(AlarmManager.AlarmClockInfo(next, show), pending)
+          // Keep a one-time alarm's stored time in step after a time-zone or clock change,
+          // so a later reboot does not mistake a still-pending alarm for a missed one.
+          if (day == -1) prefs.edit().putString(id, item.put("triggerAt", next).toString()).apply()
         }
       }
     }
   }
+}
+
+internal fun scheduleSnoozeAt(context: Context, id: String, phrase: String, triggerAt: Long) {
+  val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+  val requestCode = stableRequestCodeFor("$id-snooze", -1)
+  val fire = Intent(context, WakeWordAlarmReceiver::class.java).apply {
+    action = "${context.packageName}.WAKEWORD_SNOOZE"
+    data = Uri.parse("wakeword-snooze://$id")
+    putExtra("alarmId", id)
+    putExtra("phrase", phrase)
+    putExtra("day", -1)
+  }
+  val pending = PendingIntent.getBroadcast(context, requestCode, fire, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  val show = PendingIntent.getActivity(context, requestCode + 1, ringIntentFor(context, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  manager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pending)
+  context.getSharedPreferences("wakeword-snoozes", Context.MODE_PRIVATE).edit()
+    .putString(id, org.json.JSONObject().put("triggerAt", triggerAt).put("phrase", phrase).toString()).apply()
+}
+
+internal fun postMissedAlarmNotification(context: Context, id: String, phrase: String) {
+  val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+  val channelId = "wakeword-missed-alarms"
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    manager.createNotificationChannel(NotificationChannel(channelId, "Missed alarms", NotificationManager.IMPORTANCE_HIGH).apply {
+      description = "Tells you when an alarm time passed while your phone was off"
+    })
+  }
+  val open = PendingIntent.getActivity(context, ("missed-$id").hashCode(), ringIntentFor(context, id).apply { data = null; action = Intent.ACTION_MAIN }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, channelId) else Notification.Builder(context)
+  val notification = builder
+    .setSmallIcon(context.applicationInfo.icon)
+    .setContentTitle("Missed WakeWord alarm")
+    .setContentText(phrase)
+    .setAutoCancel(true)
+    .setContentIntent(open)
+    .build()
+  try {
+    if (NotificationManagerCompat.from(context).areNotificationsEnabled()) manager.notify(("missed-$id").hashCode(), notification)
+  } catch (_: SecurityException) {}
 }

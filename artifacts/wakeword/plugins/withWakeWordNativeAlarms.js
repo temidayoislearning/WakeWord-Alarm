@@ -9,6 +9,8 @@ const withWakeWordAndroidAlarmManifest = (config) =>
     const permissions = manifest.manifest['uses-permission'] ?? [];
     const requiredPermissions = [
       'android.permission.SCHEDULE_EXACT_ALARM',
+      'android.permission.USE_EXACT_ALARM',
+      'android.permission.WAKE_LOCK',
       'android.permission.USE_FULL_SCREEN_INTENT',
       'android.permission.RECEIVE_BOOT_COMPLETED',
       'android.permission.POST_NOTIFICATIONS',
@@ -21,6 +23,11 @@ const withWakeWordAndroidAlarmManifest = (config) =>
         permissions.push({ $: { 'android:name': name } });
       }
     }
+    // Android 13+ grants USE_EXACT_ALARM automatically to alarm-clock apps, so users
+    // don't have to find the "Alarms & reminders" setting. Older versions still use
+    // SCHEDULE_EXACT_ALARM, which Android 12L and below grant by default.
+    const scheduleExact = permissions.find((item) => item.$['android:name'] === 'android.permission.SCHEDULE_EXACT_ALARM');
+    if (scheduleExact) scheduleExact.$['android:maxSdkVersion'] = '32';
     manifest.manifest['uses-permission'] = permissions;
 
     const application = manifest.manifest.application?.[0];
