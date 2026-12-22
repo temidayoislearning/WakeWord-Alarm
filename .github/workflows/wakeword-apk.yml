@@ -27,6 +27,10 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
       - run: pnpm install --frozen-lockfile
       - name: Generate Android app
         run: pnpm exec expo prebuild --clean --platform android --no-install
