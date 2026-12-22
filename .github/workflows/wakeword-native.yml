@@ -56,9 +56,14 @@ jobs:
 
   ios:
     name: iOS native compile
-    runs-on: macos-26
+    # macos-26 jobs sat unassigned for 15 min and were cancelled (Dec 2026). The AlarmKit code
+    # needs the iOS 26.1 SDK; if macos-latest ships an older Xcode, the compile fails on
+    # `import AlarmKit` rather than passing silently.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Show Xcode and iOS SDK
+        run: xcodebuild -version && xcodebuild -showsdks | grep -i iphonesimulator
       - uses: pnpm/action-setup@v4
         with:
           version: 10
