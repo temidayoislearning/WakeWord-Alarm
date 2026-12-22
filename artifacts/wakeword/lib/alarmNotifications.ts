@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { cancelNativeAlarm, scheduleNativeAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
+import { schedulingParts, weekendCompanionId } from '@/lib/sleepIn';
 
 export const ALARM_CHANNEL_ID = 'wakeword-alarms';
 
@@ -15,6 +16,8 @@ export type SchedulableWakeAlarm = {
   voiceId?: string;
   voiceLanguage?: string;
   snoozeMinutes?: number;
+  /** Ring this much later on Saturday and Sunday (repeating alarms only). */
+  sleepInMinutes?: number;
 };
 
 export type AlarmScheduleResult = {
@@ -60,7 +63,25 @@ function notificationContent(alarm: SchedulableWakeAlarm): Notifications.Notific
   };
 }
 
+/**
+ * Schedules an alarm. With weekend sleep-in it is scheduled as a weekday part and a weekend part
+ * (see lib/sleepIn.ts); the results are merged so callers still see one alarm.
+ */
 export async function scheduleWakeAlarm(alarm: SchedulableWakeAlarm) {
+  // A companion from an earlier schedule must not keep ringing if sleep-in was switched off.
+  await cancelNativeAlarm(weekendCompanionId(alarm.id)).catch(() => undefined);
+  const results = [];
+  for (const part of schedulingParts(alarm)) results.push(await scheduleOnePart(part));
+  return {
+    notificationIds: results.flatMap((result) => result.notificationIds),
+    notificationsAllowed: results.every((result) => result.notificationsAllowed),
+    nativeAlarmAvailable: results.every((result) => result.nativeAlarmAvailable),
+    nativeAlarmScheduled: results.every((result) => result.nativeAlarmScheduled),
+    nativeAlarmReason: results.find((result) => result.nativeAlarmReason)?.nativeAlarmReason,
+  };
+}
+
+async function scheduleOnePart(alarm: SchedulableWakeAlarm) {
   const androidNotificationPermissions = Platform.OS === 'android'
     ? await ensureAlarmNotificationsAllowed()
     : null;
@@ -150,4 +171,5 @@ export async function cancelWakeAlarmNotifications(ids: string[]) {
 
 export async function cancelWakeAlarmNative(id: string) {
   await cancelNativeAlarm(id).catch(() => undefined);
+  await cancelNativeAlarm(weekendCompanionId(id)).catch(() => undefined);
 }

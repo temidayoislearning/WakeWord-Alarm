@@ -30,6 +30,7 @@ import { MyVoiceRecorder } from '@/components/MyVoiceRecorder';
 import { VoiceModePicker } from '@/components/VoiceModePicker';
 import { HoldToStopButton } from '@/components/HoldToStopButton';
 import { VoiceModeId, getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes';
+import { SLEEP_IN_OPTIONS, baseAlarmId, formatSleepIn, hasWeekend, partForId, schedulingParts } from '@/lib/sleepIn';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
 import { acknowledgeDismissedOneTimeAlarms, getDismissedOneTimeAlarms, openNativeAlarmSettings, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
@@ -46,6 +47,8 @@ type WakeAlarm = {
   days: number[];
   /** 5, 10 or 15. Older saved alarms have none and use 5. */
   snoozeMinutes?: number;
+  /** Ring this many minutes later on Saturday and Sunday. 0 or missing = off. */
+  sleepInMinutes?: number;
   enabled: boolean;
   notificationIds: string[];
 };
@@ -191,6 +194,7 @@ export default function WakeWordHome() {
   const [recordingExpanded, setRecordingExpanded] = useState(false);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [snoozeMinutes, setSnoozeMinutes] = useState(5);
+  const [sleepInMinutes, setSleepInMinutes] = useState(0);
   const [bedtimeHours, setBedtimeHours] = useState<number | null>(null);
   const [bedtimeBlocked, setBedtimeBlocked] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -247,7 +251,7 @@ export default function WakeWordHome() {
         await acknowledgeDismissedOneTimeAlarms(dismissed).catch(() => undefined);
       }
       if (Platform.OS === 'android') {
-        await Promise.all(reconciled.map((alarm) => syncNativeAlarmAudioSettings(alarm).catch(() => undefined)));
+        await Promise.all(reconciled.flatMap((alarm) => schedulingParts(alarm)).map((part) => syncNativeAlarmAudioSettings(part).catch(() => undefined)));
       }
       setAlarms(reconciled);
       setLoaded(true);
@@ -280,13 +284,19 @@ export default function WakeWordHome() {
     })();
   }, []);
 
+  // A native alarm may be an alarm's weekend companion (<id>~weekend); ring it as that part.
+  const resolveRingAlarm = (id: string) => {
+    const base = alarmsRef.current.find((item) => item.id === baseAlarmId(id) && item.enabled);
+    return base ? partForId(base, id) ?? base : undefined;
+  };
+
   useEffect(() => {
     if (!loaded || Platform.OS === 'web') return;
 
     const ringFromNotification = (notification: Notifications.Notification) => {
       const alarmId = notification.request.content.data?.alarmId;
       if (typeof alarmId !== 'string') return;
-      const alarm = alarmsRef.current.find((item) => item.id === alarmId && item.enabled);
+      const alarm = resolveRingAlarm(alarmId);
       if (alarm) startRinging(alarm);
     };
 
@@ -312,7 +322,7 @@ export default function WakeWordHome() {
       if (!url) return;
       const match = url.match(/[?&]alarmId=([^&]+)/);
       if (!match) return;
-      const alarm = alarmsRef.current.find((item) => item.id === decodeURIComponent(match[1]) && item.enabled);
+      const alarm = resolveRingAlarm(decodeURIComponent(match[1]));
       if (alarm) startRinging(alarm);
     };
     void Linking.getInitialURL().then(handleAlarmUrl);
@@ -394,8 +404,8 @@ export default function WakeWordHome() {
       const date = new Date();
       const day = (date.getDay() + 6) % 7;
       const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}-${date.getHours()}-${date.getMinutes()}`;
-      for (const alarm of alarmsRef.current) {
-        if (!alarm.enabled || ringingRef.current?.id === alarm.id) continue;
+      for (const alarm of alarmsRef.current.filter((item) => item.enabled).flatMap((item) => schedulingParts(item))) {
+        if (ringingRef.current?.id === alarm.id) continue;
         if (alarm.hour !== date.getHours() || alarm.minute !== date.getMinutes()) continue;
         if (alarm.days.length > 0 && !alarm.days.includes(day)) continue;
         if (lastRungMinuteRef.current[alarm.id] === key) continue;
@@ -457,6 +467,7 @@ export default function WakeWordHome() {
         recordingUri,
         days: [...days].sort(),
         snoozeMinutes,
+        sleepInMinutes: hasWeekend(days) ? sleepInMinutes : 0,
         enabled: true,
         notificationIds: [],
       };
@@ -518,6 +529,7 @@ export default function WakeWordHome() {
     setRecordingExpanded(Boolean(alarm.recordingUri));
     setDays([...alarm.days]);
     setSnoozeMinutes(alarm.snoozeMinutes ?? 5);
+    setSleepInMinutes(alarm.sleepInMinutes ?? 0);
     void Haptics.selectionAsync().catch(() => undefined);
     // The form sits below the alarm list, so bring it into view.
     requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: Math.max(formYRef.current - 12, 0), animated: true }));
@@ -642,8 +654,8 @@ export default function WakeWordHome() {
     }
 
     snoozeTimeoutRef.current = setTimeout(() => {
-      const latest = alarmsRef.current.find((item) => item.id === alarm.id);
-      if (latest?.enabled) startRinging(latest);
+      const latest = resolveRingAlarm(alarm.id);
+      if (latest) startRinging(latest);
     }, wakeAt - Date.now());
   };
 
@@ -654,10 +666,10 @@ export default function WakeWordHome() {
   }, []);
 
   // Keep bedtime reminders in step with the alarms. Only the alarm fields that matter are compared.
-  const bedtimeKey = JSON.stringify(alarms.map((a) => [a.id, a.hour, a.minute, a.days, a.enabled]));
+  const bedtimeKey = JSON.stringify(alarms.map((a) => [a.id, a.hour, a.minute, a.days, a.enabled, a.sleepInMinutes ?? 0]));
   useEffect(() => {
     if (!loaded) return;
-    void rescheduleBedtimeReminders(alarmsRef.current, bedtimeHours)
+    void rescheduleBedtimeReminders(alarmsRef.current.flatMap((alarm) => schedulingParts(alarm)), bedtimeHours)
       .then((ok) => setBedtimeBlocked(!ok))
       .catch(() => undefined);
   }, [loaded, bedtimeHours, bedtimeKey]);
@@ -668,8 +680,11 @@ export default function WakeWordHome() {
     void Haptics.selectionAsync().catch(() => undefined);
   };
 
+  const weekendTotal = (((hour12 % 12) + (isPM ? 12 : 0)) * 60 + minute + sleepInMinutes) % 1440;
+  const weekendTimeLabel = `${formatClock(Math.floor(weekendTotal / 60), weekendTotal % 60)} ${weekendTotal >= 720 ? 'PM' : 'AM'}`;
+
   const activeAlarms = alarms.filter((alarm) => alarm.enabled);
-  const upcomingBedtime = bedtimeHours ? nextBedtime(alarms, bedtimeHours, now) : null;
+  const upcomingBedtime = bedtimeHours ? nextBedtime(alarms.flatMap((alarm) => schedulingParts(alarm)), bedtimeHours, now) : null;
   const ringSnoozeMinutes = ringingAlarm?.snoozeMinutes ?? 5;
   const snoozeUntil = new Date(now.getTime() + ringSnoozeMinutes * 60000);
   const snoozeUntilLabel = formatClock(snoozeUntil.getHours(), snoozeUntil.getMinutes());
@@ -679,8 +694,8 @@ export default function WakeWordHome() {
 
   const nextAlarm = alarms
     .filter((alarm) => alarm.enabled)
-    .map((alarm) => ({ alarm, minutes: minutesUntil(alarm, now) }))
-    .filter((item): item is { alarm: WakeAlarm; minutes: number } => item.minutes !== null)
+    .flatMap((alarm) => schedulingParts(alarm).map((part) => ({ alarm, part, minutes: minutesUntil(part, now) })))
+    .filter((item): item is { alarm: WakeAlarm; part: WakeAlarm; minutes: number } => item.minutes !== null)
     .sort((first, second) => first.minutes - second.minutes)[0];
 
   const alarmsSection = (
@@ -745,7 +760,7 @@ export default function WakeWordHome() {
                         </Text>
                         <View style={styles.alarmMeta}>
                           <Feather name="repeat" size={12} color={colors.mutedForeground} />
-                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}</Text>
+                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}{alarm.sleepInMinutes && hasWeekend(alarm.days) ? ` · weekends ${formatSleepIn(alarm.sleepInMinutes)}` : ''}</Text>
                           <View style={styles.metaDot} />
                           <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>
                             {getVoiceMode(alarm.voiceMode).label} voice
@@ -906,13 +921,13 @@ export default function WakeWordHome() {
 
             {nextAlarm ? (
               <Pressable accessibilityRole="button" testID="next-alarm"
-                accessibilityLabel={`Next alarm ${formatClock(nextAlarm.alarm.hour, nextAlarm.alarm.minute)} ${nextAlarm.alarm.hour >= 12 ? 'PM' : 'AM'}, ${formatCountdown(nextAlarm.minutes)}. ${nextAlarm.alarm.phrase}. Tap to edit.`}
+                accessibilityLabel={`Next alarm ${formatClock(nextAlarm.part.hour, nextAlarm.part.minute)} ${nextAlarm.part.hour >= 12 ? 'PM' : 'AM'}, ${formatCountdown(nextAlarm.minutes)}. ${nextAlarm.alarm.phrase}. Tap to edit.`}
                 onPress={() => editAlarm(nextAlarm.alarm)} style={[styles.nextCard, { backgroundColor: colors.primary }]}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.nextEyebrow, { color: colors.primaryForeground }]}>NEXT ALARM · {formatCountdown(nextAlarm.minutes).toUpperCase()}</Text>
                   <View style={styles.nextTimeRow}>
-                    <Text style={[styles.nextTime, { color: colors.primaryForeground }]}>{formatClock(nextAlarm.alarm.hour, nextAlarm.alarm.minute)}</Text>
-                    <Text style={[styles.nextPeriod, { color: colors.primaryForeground }]}>{nextAlarm.alarm.hour >= 12 ? 'PM' : 'AM'}</Text>
+                    <Text style={[styles.nextTime, { color: colors.primaryForeground }]}>{formatClock(nextAlarm.part.hour, nextAlarm.part.minute)}</Text>
+                    <Text style={[styles.nextPeriod, { color: colors.primaryForeground }]}>{nextAlarm.part.hour >= 12 ? 'PM' : 'AM'}</Text>
                   </View>
                   <Text numberOfLines={1} style={[styles.nextPhrase, { color: colors.primaryForeground }]}>“{nextAlarm.alarm.phrase}”</Text>
                 </View>
@@ -1132,6 +1147,41 @@ export default function WakeWordHome() {
               </View>
             </View>
 
+            {hasWeekend(days) ? (
+              <View style={styles.formSection}>
+                <View style={styles.fieldHeading}>
+                  <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
+                    <Feather name="coffee" size={15} color={colors.primary} />
+                  </View>
+                  <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Weekend sleep-in</Text>
+                  <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>{sleepInMinutes ? formatSleepIn(sleepInMinutes) : 'Off'}</Text>
+                </View>
+                <View style={styles.dayQuickActions} accessibilityRole="radiogroup">
+                  {[0, ...SLEEP_IN_OPTIONS].map((value) => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: sleepInMinutes === value }}
+                      accessibilityLabel={value ? `Ring ${formatSleepIn(value).slice(1)} later on weekends` : 'Same time on weekends'}
+                      testID={`sleep-in-${value}`}
+                      onPress={() => { setSleepInMinutes(value); void Haptics.selectionAsync().catch(() => undefined); }}
+                      style={[styles.quickDayButton, styles.snoozeChoice, {
+                        backgroundColor: sleepInMinutes === value ? colors.accent : colors.card,
+                        borderColor: sleepInMinutes === value ? colors.primary : colors.border,
+                      }]}
+                    >
+                      <Text style={[styles.quickDayText, { color: colors.foreground }]}>{value ? formatSleepIn(value) : 'Off'}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={[styles.fieldHelp, { color: colors.mutedForeground, marginTop: 0 }]}>
+                  {sleepInMinutes
+                    ? `Saturday and Sunday at ${weekendTimeLabel}${days.some((day) => day < 5) ? '; weekdays stay as set' : ''}.`
+                    : 'Ring later on Saturday and Sunday, without a second alarm.'}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.formSection}>
               <View style={styles.fieldHeading}>
                 <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
@@ -1198,6 +1248,7 @@ export default function WakeWordHome() {
                   setRecordingUri(undefined);
                   setDays([0, 1, 2, 3, 4]);
                   setSnoozeMinutes(5);
+                  setSleepInMinutes(0);
                   setHour12(7);
                   setMinute(0);
                   setIsPM(false);

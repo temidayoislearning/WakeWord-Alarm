@@ -63,6 +63,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T16 | Old alarms snooze 5 min | An alarm saved before this build still snoozes for 5 min | ⬜ | |
 | T17 | Bedtime reminder | Choose 8 h: a notification arrives 8 h before your next alarm; tapping it opens the app and does **not** start the alarm | ⬜ | |
 | T18 | Bedtime follows alarms | Change or switch off an alarm: the "Next reminder" line updates and no reminder comes for the switched-off alarm | ⬜ | |
+| T19 | Weekend sleep-in rings later | Every-day 6:30 alarm with +1 h: Sat/Sun ring at 7:30, Mon–Fri still at 6:30 (check the next-alarm card on Friday night) | ⬜ | |
+| T20 | Sleep-in off removes the late ring | Set sleep-in to Off on that alarm: weekend ring goes back to 6:30, no extra 7:30 ring | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)
