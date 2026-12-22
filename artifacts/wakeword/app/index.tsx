@@ -22,6 +22,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { useColors, useThemeSettings } from '@/hooks/useColors';
 import { Appearance, THEMES, ThemeId } from '@/constants/colors';
@@ -121,7 +122,7 @@ function formatDays(days: number[]) {
     .join(' · ');
 }
 
-function PulseMark({ color }: { color: string }) {
+function PulseMark({ color, iconColor }: { color: string; iconColor: string }) {
   const pulse = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -156,7 +157,7 @@ function PulseMark({ color }: { color: string }) {
         ]}
       />
       <View style={[styles.pulseCore, { backgroundColor: color }]}>
-        <Ionicons name="volume-high" size={28} color="#17211F" />
+        <Ionicons name="volume-high" size={30} color={iconColor} />
       </View>
     </View>
   );
@@ -186,7 +187,8 @@ export default function WakeWordHome() {
   const [recordingExpanded, setRecordingExpanded] = useState(false);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [ringingAlarm, setRingingAlarm] = useState<WakeAlarm | null>(null);
+  // isTest marks a "Test ring": it plays like the real alarm but never changes saved alarms.
+  const [ringingAlarm, setRingingAlarm] = useState<(WakeAlarm & { isTest?: boolean }) | null>(null);
   const [nativeVoiceActive, setNativeVoiceActive] = useState(false);
   const startingAlarmRef = useRef<string | null>(null);
   const audioPlayer = useAudioPlayer(null);
@@ -257,7 +259,7 @@ export default function WakeWordHome() {
     setAlarms(next);
   }, []);
 
-  const startRinging = useCallback((alarm: WakeAlarm) => {
+  const startRinging = useCallback((alarm: WakeAlarm & { isTest?: boolean }) => {
     if (!alarm.enabled || ringingRef.current?.id === alarm.id || startingAlarmRef.current === alarm.id) return;
     startingAlarmRef.current = alarm.id;
     void (async () => {
@@ -490,6 +492,11 @@ export default function WakeWordHome() {
     }
   };
 
+  const testRing = (alarm: WakeAlarm) => {
+    if (ringingRef.current) return;
+    startRinging({ ...alarm, id: `test-${alarm.id}`, enabled: true, isTest: true });
+  };
+
   const editAlarm = (alarm: WakeAlarm) => {
     setEditingId(alarm.id);
     setHour12(alarm.hour % 12 || 12);
@@ -567,6 +574,11 @@ export default function WakeWordHome() {
     Speech.stop();
     audioPlayer.pause();
     await stopNativeRinging(alarm.id).catch(() => undefined);
+    if (alarm.isTest) {
+      setNativeVoiceActive(false);
+      setRingingAlarm(null);
+      return;
+    }
     if (snoozeTimeoutRef.current) clearTimeout(snoozeTimeoutRef.current);
     if (snoozeNotificationRef.current) {
       await Notifications.cancelScheduledNotificationAsync(snoozeNotificationRef.current).catch(() => undefined);
@@ -585,7 +597,7 @@ export default function WakeWordHome() {
 
   const snoozeAlarm = async () => {
     const alarm = ringingRef.current;
-    if (!alarm) return;
+    if (!alarm || alarm.isTest) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
     Speech.stop();
     audioPlayer.pause();
@@ -716,6 +728,16 @@ export default function WakeWordHome() {
                           trackColor={{ false: colors.border, true: colors.primary }}
                           thumbColor={colors.card}
                         />
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Test ring: hear the alarm for ${alarm.phrase} now`}
+                          testID={`test-alarm-${alarm.id}`}
+                          onPress={() => testRing(alarm)}
+                          style={[styles.testButton, { backgroundColor: colors.accent }]}
+                        >
+                          <Feather name="play" size={13} color={colors.primary} />
+                          <Text style={[styles.testButtonText, { color: colors.primary }]}>Test</Text>
+                        </Pressable>
                         <Pressable
                           accessibilityLabel={`Delete alarm for ${alarm.phrase}`}
                           testID={`delete-alarm-${alarm.id}`}
@@ -1107,60 +1129,79 @@ export default function WakeWordHome() {
 
       {ringingAlarm ? (
         <View style={[styles.ringingScreen, { backgroundColor: colors.ringBackground, paddingTop: headerTop + 20, paddingBottom: footerInset + 20 }]}>
+          <LinearGradient
+            pointerEvents="none"
+            colors={[colors.ringBackground, colors.ringBackground, colors.ringSurface]}
+            locations={[0, 0.5, 1]}
+            style={StyleSheet.absoluteFill}
+          />
           <View style={styles.ringTop}>
             <View style={[styles.ringBrandMark, { backgroundColor: colors.ringSurface }]}>
-              <Ionicons name="volume-high" size={18} color={colors.primary} />
+              <Ionicons name="volume-high" size={18} color={colors.ringAccent} />
             </View>
             <Text style={[styles.ringBrand, { color: colors.ringMuted }]}>WAKEWORD</Text>
-            <View style={styles.ringLive}>
-              <View style={[styles.liveDot, { backgroundColor: colors.primary }]} />
-              <Text style={[styles.ringLiveText, { color: colors.ringMuted }]}>ALARM</Text>
+            <View style={[styles.ringLive, { backgroundColor: colors.ringSurface }]}>
+              <View style={[styles.liveDot, { backgroundColor: colors.ringAccent }]} />
+              <Text style={[styles.ringLiveText, { color: colors.ringText }]}>{ringingAlarm.isTest ? 'TEST RING' : 'ALARM'}</Text>
             </View>
           </View>
+
           <View style={styles.ringCenter}>
-            <PulseMark color={colors.primary} />
-            <Text style={[styles.ringKicker, { color: colors.ringMuted }]}>TIME TO GET UP</Text>
-            <Text style={[styles.ringTime, { color: colors.ringText }]}>
+            <PulseMark color={colors.ringAccent} iconColor={colors.ringAccentForeground} />
+            <Text style={[styles.ringKicker, { color: colors.ringAccent }]}>{timeGreeting(now.getHours()).toUpperCase()}</Text>
+            <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[styles.ringTime, { color: colors.ringText }]}>
               {now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
             </Text>
-            <View style={[styles.ringPhraseCard, { backgroundColor: colors.ringSurface }]}>
-              <Text style={[styles.ringPhraseLabel, { color: colors.ringMuted }]}>YOUR WAKE-UP PHRASE</Text>
-              <Text style={[styles.ringPhrase, { color: colors.ringText }]}>{ringingAlarm.phrase}</Text>
+            <Text style={[styles.ringDate, { color: colors.ringMuted }]}>
+              {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+            </Text>
+            <View style={[styles.ringPhraseCard, { backgroundColor: colors.ringSurface, borderColor: colors.ringOutline }]}>
+              <Text accessibilityLiveRegion="polite" style={[styles.ringPhrase, { color: colors.ringText }]}>“{ringingAlarm.phrase}”</Text>
               <View style={styles.speakingLine}>
-                <View style={[styles.liveDot, { backgroundColor: colors.primary }]} />
+                <Ionicons name={ringingAlarm.recordingUri ? 'mic' : 'volume-medium'} size={14} color={colors.ringAccent} />
                 <Text style={[styles.speakingText, { color: colors.ringMuted }]}>
-                  {ringingAlarm.recordingUri ? 'My Voice · looping' : `${getVoiceMode(ringingAlarm.voiceMode).label} voice · repeating`}
+                  {ringingAlarm.recordingUri ? 'Your recording · repeating' : `${getVoiceMode(ringingAlarm.voiceMode).label} voice · repeating`}
                 </Text>
               </View>
             </View>
           </View>
+
           <View style={styles.ringActions}>
+            {ringingAlarm.isTest ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Snooze 5 minutes. Rings again at ${formatClock(new Date(now.getTime() + 5 * 60000).getHours(), new Date(now.getTime() + 5 * 60000).getMinutes())}`}
+                testID="snooze-alarm"
+                onPress={() => void snoozeAlarm()}
+                style={({ pressed }) => [
+                  styles.snoozeButton,
+                  { borderColor: colors.ringOutline, backgroundColor: pressed ? colors.ringSurface : 'transparent' },
+                ]}
+              >
+                <Feather name="clock" size={19} color={colors.ringText} />
+                <Text style={[styles.snoozeText, { color: colors.ringText }]}>Snooze 5 min</Text>
+                <Text style={[styles.snoozeUntil, { color: colors.ringMuted }]}>
+                  until {formatClock(new Date(now.getTime() + 5 * 60000).getHours(), new Date(now.getTime() + 5 * 60000).getMinutes())}
+                </Text>
+              </Pressable>
+            )}
             <Pressable
               accessibilityRole="button"
-              testID="snooze-alarm"
-              onPress={() => void snoozeAlarm()}
-              style={({ pressed }) => [
-                styles.snoozeButton,
-                { borderColor: colors.ringOutline, opacity: pressed ? 0.82 : 1 },
-              ]}
-            >
-              <Feather name="clock" size={18} color={colors.ringText} />
-              <Text style={[styles.snoozeText, { color: colors.ringText }]}>Snooze 5 min</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
+              accessibilityLabel={ringingAlarm.isTest ? 'End test ring' : 'I’m up. Stop the alarm'}
               testID="stop-alarm"
               onPress={() => void stopAlarm()}
               style={({ pressed }) => [
                 styles.stopButton,
-                { backgroundColor: colors.primary, opacity: pressed ? 0.88 : 1 },
+                { backgroundColor: colors.ringAccent, opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] },
               ]}
             >
-              <Feather name="check" size={19} color={colors.primaryForeground} />
-              <Text style={[styles.stopText, { color: colors.primaryForeground }]}>I’m up — stop</Text>
+              <Feather name={ringingAlarm.isTest ? 'square' : 'sun'} size={22} color={colors.ringAccentForeground} />
+              <Text style={[styles.stopText, { color: colors.ringAccentForeground }]}>{ringingAlarm.isTest ? 'End test' : 'I’m up'}</Text>
             </Pressable>
             <Text style={[styles.ringFootnote, { color: colors.ringMuted }]}>
-              Your phrase will keep playing until you’re ready.
+              {ringingAlarm.isTest
+                ? 'This is how your alarm will sound. Your saved alarms are not changed.'
+                : 'Your phrase keeps playing until you stop or snooze.'}
             </Text>
           </View>
         </View>
@@ -1278,31 +1319,34 @@ const styles = StyleSheet.create({
   alarmRepeat: { fontFamily: 'Inter_400Regular', fontSize: 9 },
   metaDot: { width: 3, height: 3, borderRadius: 2, marginHorizontal: 1, backgroundColor: '#A4AAA4' },
   alarmActions: { alignItems: 'center', gap: 2, marginLeft: 4 },
+  testButton: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6 },
+  testButtonText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   deleteButton: { paddingHorizontal: 12, paddingVertical: 8 },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 22 },
   footerText: { fontFamily: 'Inter_400Regular', fontSize: 10 },
   ringingScreen: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, paddingHorizontal: 25, justifyContent: 'space-between' },
   ringTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  ringBrandMark: { width: 33, height: 33, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  ringBrand: { fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1.2 },
-  ringLive: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 6 },
-  ringLiveText: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1 },
-  ringCenter: { alignItems: 'center', paddingTop: 22, paddingBottom: 20 },
-  pulseWrap: { width: 108, height: 108, alignItems: 'center', justifyContent: 'center', marginBottom: 35 },
-  pulseHalo: { position: 'absolute', width: 78, height: 78, borderRadius: 39, borderWidth: 1 },
-  pulseCore: { width: 65, height: 65, borderRadius: 25, alignItems: 'center', justifyContent: 'center' },
-  ringKicker: { fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1.8 },
-  ringTime: { fontFamily: 'Inter_700Bold', fontSize: 53, letterSpacing: -2.5, marginTop: 6, fontVariant: ['tabular-nums'] },
-  ringPhraseCard: { width: '100%', borderRadius: 23, alignItems: 'center', paddingVertical: 21, paddingHorizontal: 20, marginTop: 24 },
-  ringPhraseLabel: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.15 },
-  ringPhrase: { fontFamily: 'Inter_600SemiBold', fontSize: 24, lineHeight: 31, textAlign: 'center', marginTop: 12 },
-  speakingLine: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 15 },
-  speakingText: { fontFamily: 'Inter_500Medium', fontSize: 10 },
-  ringActions: { alignItems: 'center', gap: 11 },
-  snoozeButton: { width: '100%', height: 53, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 16 },
-  snoozeText: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
-  stopButton: { width: '100%', height: 57, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 17 },
-  stopText: { fontFamily: 'Inter_700Bold', fontSize: 15 },
-  ringFootnote: { fontFamily: 'Inter_400Regular', fontSize: 10, marginTop: 4, marginBottom: 6 },
+  ringBrandMark: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  ringBrand: { fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1.4 },
+  ringLive: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 6 },
+  ringLiveText: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1.1 },
+  ringCenter: { alignItems: 'center', paddingTop: 8, paddingBottom: 12 },
+  pulseWrap: { width: 112, height: 112, alignItems: 'center', justifyContent: 'center', marginBottom: 22 },
+  pulseHalo: { position: 'absolute', width: 80, height: 80, borderRadius: 40, borderWidth: 2 },
+  pulseCore: { width: 70, height: 70, borderRadius: 35, alignItems: 'center', justifyContent: 'center' },
+  ringKicker: { fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 2 },
+  ringTime: { fontFamily: 'Inter_700Bold', fontSize: 76, letterSpacing: -3, lineHeight: 84, marginTop: 4, fontVariant: ['tabular-nums'] },
+  ringPhraseCard: { width: '100%', borderRadius: 26, borderWidth: 1, alignItems: 'center', paddingVertical: 24, paddingHorizontal: 22, marginTop: 26 },
+  ringPhrase: { fontFamily: 'Inter_700Bold', fontSize: 30, lineHeight: 38, letterSpacing: -0.6, textAlign: 'center' },
+  speakingLine: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 16 },
+  speakingText: { fontFamily: 'Inter_500Medium', fontSize: 13 },
+  ringDate: { fontFamily: 'Inter_500Medium', fontSize: 14, marginTop: 2 },
+  ringActions: { alignItems: 'center', gap: 12 },
+  snoozeButton: { width: '100%', height: 58, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderRadius: 18 },
+  snoozeText: { fontFamily: 'Inter_600SemiBold', fontSize: 16 },
+  snoozeUntil: { fontFamily: 'Inter_500Medium', fontSize: 13 },
+  stopButton: { width: '100%', height: 68, flexDirection: 'row', gap: 11, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  stopText: { fontFamily: 'Inter_700Bold', fontSize: 20 },
+  ringFootnote: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 2, marginBottom: 4 },
 });
 

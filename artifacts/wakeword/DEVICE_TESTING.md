@@ -55,6 +55,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T7 | Status bar readable | Clock and battery icons at the top visible in light and dark | ⬜ | |
 | T8 | Theme remembered | Pick a theme, close the app fully, reopen | ⬜ | |
 | T9 | Ring screen in each theme | Let an alarm ring in a dark and a light theme: Stop and Snooze easy to see | ⬜ | |
+| T11 | Test ring | Tap Test on an alarm: your voice plays, "End test" stops it, the alarm stays ON | ⬜ | |
+| T12 | Ring screen readable | Real alarm: big time and phrase readable half-asleep; "Snooze … until" shows the right time | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

@@ -63,5 +63,12 @@ export function useColors() {
   const dark = appearance === 'dark' || (appearance === 'auto' && scheme === 'dark');
   const theme = THEMES[themeId] ?? THEMES.lavender;
   const palette = dark ? theme.dark : theme.light;
-  return { ...palette, isDark: dark, radius: colors.radius };
+  // The ring screen is always dark, so it uses the theme's bright (dark-mode) accent in every mode.
+  return {
+    ...palette,
+    ringAccent: theme.dark.primary,
+    ringAccentForeground: theme.dark.primaryForeground,
+    isDark: dark,
+    radius: colors.radius,
+  };
 }
