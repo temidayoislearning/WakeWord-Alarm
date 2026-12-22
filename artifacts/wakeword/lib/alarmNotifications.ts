@@ -13,6 +13,7 @@ export type SchedulableWakeAlarm = {
   voiceMode?: string;
   recordingUri?: string;
   voiceId?: string;
+  voiceLanguage?: string;
 };
 
 export type AlarmScheduleResult = {
