@@ -28,6 +28,7 @@ import { useColors, useThemeSettings } from '@/hooks/useColors';
 import { Appearance, THEMES, ThemeId } from '@/constants/colors';
 import { MyVoiceRecorder } from '@/components/MyVoiceRecorder';
 import { VoiceModePicker } from '@/components/VoiceModePicker';
+import { HoldToStopButton } from '@/components/HoldToStopButton';
 import { VoiceModeId, getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
 import { acknowledgeDismissedOneTimeAlarms, getDismissedOneTimeAlarms, openNativeAlarmSettings, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
@@ -570,7 +571,6 @@ export default function WakeWordHome() {
   const stopAlarm = async () => {
     const alarm = ringingRef.current;
     if (!alarm) return;
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     Speech.stop();
     audioPlayer.pause();
     await stopNativeRinging(alarm.id).catch(() => undefined);
@@ -1185,23 +1185,20 @@ export default function WakeWordHome() {
                 </Text>
               </Pressable>
             )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={ringingAlarm.isTest ? 'End test ring' : 'I’m up. Stop the alarm'}
+            <HoldToStopButton
+              key={ringingAlarm.id}
               testID="stop-alarm"
-              onPress={() => void stopAlarm()}
-              style={({ pressed }) => [
-                styles.stopButton,
-                { backgroundColor: colors.ringAccent, opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] },
-              ]}
-            >
-              <Feather name={ringingAlarm.isTest ? 'square' : 'sun'} size={22} color={colors.ringAccentForeground} />
-              <Text style={[styles.stopText, { color: colors.ringAccentForeground }]}>{ringingAlarm.isTest ? 'End test' : 'I’m up'}</Text>
-            </Pressable>
+              accessibilityLabel={ringingAlarm.isTest ? 'End test ring' : 'I’m up. Stop the alarm'}
+              label={ringingAlarm.isTest ? 'Hold to end test' : 'Hold — I’m up'}
+              icon={ringingAlarm.isTest ? 'square' : 'sun'}
+              color={colors.ringAccent}
+              textColor={colors.ringAccentForeground}
+              onComplete={() => void stopAlarm()}
+            />
             <Text style={[styles.ringFootnote, { color: colors.ringMuted }]}>
               {ringingAlarm.isTest
-                ? 'This is how your alarm will sound. Your saved alarms are not changed.'
-                : 'Your phrase keeps playing until you stop or snooze.'}
+                ? 'This is how your alarm will sound. Hold the button to end it; your saved alarms are not changed.'
+                : 'Hold the button for a moment to stop. A quick tap won’t switch it off.'}
             </Text>
           </View>
         </View>

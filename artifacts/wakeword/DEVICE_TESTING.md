@@ -57,6 +57,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T9 | Ring screen in each theme | Let an alarm ring in a dark and a light theme: Stop and Snooze easy to see | ⬜ | |
 | T11 | Test ring | Tap Test on an alarm: your voice plays, "End test" stops it, the alarm stays ON | ⬜ | |
 | T12 | Ring screen readable | Real alarm: big time and phrase readable half-asleep; "Snooze … until" shows the right time | ⬜ | |
+| T13 | Hold to stop | Ringing: a quick tap does nothing; holding ~1.5 s fills the bar, buzzes and stops. Letting go early resets it | ⬜ | |
+| T14 | Hold with TalkBack | TalkBack on: double-tap the stop button stops the alarm (no hold needed) | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)
