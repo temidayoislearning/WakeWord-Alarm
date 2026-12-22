@@ -22,7 +22,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useColors } from '@/hooks/useColors';
+import { StatusBar } from 'expo-status-bar';
+import { useColors, useThemeSettings } from '@/hooks/useColors';
+import { Appearance, THEMES, ThemeId } from '@/constants/colors';
 import { MyVoiceRecorder } from '@/components/MyVoiceRecorder';
 import { VoiceModePicker } from '@/components/VoiceModePicker';
 import { VoiceModeId, getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes';
@@ -73,6 +75,37 @@ function formatClock(hour: number, minute: number) {
   const displayHour = hour % 12 || 12;
   return `${displayHour}:${String(minute).padStart(2, '0')}`;
 }
+
+function timeGreeting(hour: number) {
+  if (hour < 5) return 'Up late?';
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/** Minutes until this alarm next rings, or null if it never will. Days are Monday-first (0 = Monday). */
+function minutesUntil(alarm: { hour: number; minute: number; days: number[] }, now: Date) {
+  const today = (now.getDay() + 6) % 7;
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const at = alarm.hour * 60 + alarm.minute;
+  for (let offset = 0; offset <= 7; offset++) {
+    if (alarm.days.length && !alarm.days.includes((today + offset) % 7)) continue;
+    const diff = offset * 1440 + at - nowMinutes;
+    if (diff > 0) return diff;
+  }
+  return null;
+}
+
+function formatCountdown(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    return `in ${days} ${days === 1 ? 'day' : 'days'}`;
+  }
+  return hours ? `in ${hours} h ${minutes % 60} min` : `in ${minutes} min`;
+}
+
+const PHRASE_IDEAS = ['Good morning! Time to get up', 'Gym time, let’s go', 'Your 9 AM class starts soon', 'Take your medicine'];
 
 function formatDays(days: number[]) {
   if (days.length === 0) return 'One time';
@@ -131,6 +164,10 @@ function PulseMark({ color }: { color: string }) {
 
 export default function WakeWordHome() {
   const colors = useColors();
+  const { themeId, appearance, setThemeId, setAppearance } = useThemeSettings();
+  const [themeOpen, setThemeOpen] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const formYRef = useRef(0);
   const insets = useSafeAreaInsets();
   const [alarms, setAlarms] = useState<WakeAlarm[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -466,6 +503,8 @@ export default function WakeWordHome() {
     setRecordingExpanded(Boolean(alarm.recordingUri));
     setDays([...alarm.days]);
     void Haptics.selectionAsync().catch(() => undefined);
+    // The form sits below the alarm list, so bring it into view.
+    requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: Math.max(formYRef.current - 12, 0), animated: true }));
   };
 
   const toggleAlarm = async (alarm: WakeAlarm, enabled: boolean) => {
@@ -593,6 +632,106 @@ export default function WakeWordHome() {
   const headerTop = Platform.OS === 'web' ? Math.max(insets.top, 67) : 0;
   const footerInset = Platform.OS === 'web' ? 34 : insets.bottom;
 
+  const nextAlarm = alarms
+    .filter((alarm) => alarm.enabled)
+    .map((alarm) => ({ alarm, minutes: minutesUntil(alarm, now) }))
+    .filter((item): item is { alarm: WakeAlarm; minutes: number } => item.minutes !== null)
+    .sort((first, second) => first.minutes - second.minutes)[0];
+
+  const alarmsSection = (
+          <>
+            <View style={styles.alarmsHeading}>
+              <View>
+                <Text style={[styles.alarmsTitle, { color: colors.foreground }]}>Your alarms</Text>
+                <Text style={[styles.alarmsSubtitle, { color: colors.mutedForeground }]}>
+                  {activeAlarms.length === 0
+                    ? 'A small nudge, right when you need it'
+                    : `${activeAlarms.length} active ${activeAlarms.length === 1 ? 'alarm' : 'alarms'}`}
+                </Text>
+              </View>
+              <View style={[styles.alarmCount, { backgroundColor: colors.accent }]}>
+                <Text style={[styles.alarmCountText, { color: colors.primary }]}>{activeAlarms.length}</Text>
+              </View>
+            </View>
+
+            {alarms.length === 0 ? (
+              <View style={[styles.emptyAlarms, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <View style={[styles.emptyIcon, { backgroundColor: colors.accent }]}>
+                  <Feather name="sun" size={19} color={colors.primary} />
+                </View>
+                <View style={styles.emptyCopy}>
+                  <Text style={[styles.emptyTitle, { color: colors.foreground }]}>A clean slate</Text>
+                  <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+                    Set your first alarm above and give tomorrow a voice.
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.alarmList}>
+                {alarms
+                  .slice()
+                  .sort((first, second) => first.hour * 60 + first.minute - (second.hour * 60 + second.minute))
+                  .map((alarm) => (
+                    <View
+                      key={alarm.id}
+                      style={[
+                        styles.alarmCard,
+                        { backgroundColor: colors.card, borderColor: colors.border, opacity: alarm.enabled ? 1 : 0.72 },
+                      ]}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit alarm ${formatClock(alarm.hour, alarm.minute)} for ${alarm.phrase}`}
+                        testID={`edit-alarm-${alarm.id}`}
+                        onPress={() => editAlarm(alarm)}
+                        style={styles.alarmDetails}
+                      >
+                        <View style={styles.alarmTimeRow}>
+                          <Text style={[styles.alarmTime, { color: colors.foreground }]}>{formatClock(alarm.hour, alarm.minute)}</Text>
+                          <Text style={[styles.alarmPeriod, { color: colors.mutedForeground }]}>{alarm.hour >= 12 ? 'PM' : 'AM'}</Text>
+                          <View style={[styles.alarmStatus, { backgroundColor: alarm.enabled ? colors.accent : colors.secondary }]}>
+                            <Text style={[styles.alarmStatusText, { color: alarm.enabled ? colors.primary : colors.mutedForeground }]}>
+                              {alarm.enabled ? 'ON' : 'OFF'}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text numberOfLines={1} style={[styles.alarmPhrase, { color: colors.foreground }]}>
+                          “{alarm.phrase}”
+                        </Text>
+                        <View style={styles.alarmMeta}>
+                          <Feather name="repeat" size={12} color={colors.mutedForeground} />
+                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}</Text>
+                          <View style={styles.metaDot} />
+                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>
+                            {getVoiceMode(alarm.voiceMode).label} voice
+                          </Text>
+                        </View>
+                      </Pressable>
+                      <View style={styles.alarmActions}>
+                        <Switch
+                          accessibilityLabel={`Turn ${alarm.enabled ? 'off' : 'on'} alarm for ${alarm.phrase}`}
+                          testID={`toggle-alarm-${alarm.id}`}
+                          value={alarm.enabled}
+                          onValueChange={(value) => void toggleAlarm(alarm, value)}
+                          trackColor={{ false: colors.border, true: colors.primary }}
+                          thumbColor={colors.card}
+                        />
+                        <Pressable
+                          accessibilityLabel={`Delete alarm for ${alarm.phrase}`}
+                          testID={`delete-alarm-${alarm.id}`}
+                          onPress={() => removeAlarm(alarm)}
+                          style={styles.deleteButton}
+                        >
+                          <Feather name="trash-2" size={16} color={colors.mutedForeground} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))}
+              </View>
+            )}
+          </>
+  );
+
   if (!loaded) {
     return (
       <View style={[styles.loading, { backgroundColor: colors.background }]}>
@@ -603,6 +742,7 @@ export default function WakeWordHome() {
 
   return (
     <View style={[styles.app, { backgroundColor: colors.background }]}>
+      <StatusBar style={ringingAlarm || colors.isDark ? 'light' : 'dark'} />
       <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
         {loadError ? (
           <View style={[styles.loadError, { paddingTop: headerTop + 28 }]}>
@@ -616,6 +756,7 @@ export default function WakeWordHome() {
           </View>
         ) : (
           <ScrollView
+            ref={scrollRef}
             contentContainerStyle={[
               styles.content,
               { paddingTop: headerTop + 14, paddingBottom: footerInset + 32 },
@@ -632,14 +773,68 @@ export default function WakeWordHome() {
                 <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
                 <Text style={[styles.brandTagText, { color: colors.mutedForeground }]}>YOUR MORNING, YOURS</Text>
               </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Colour theme" accessibilityState={{ expanded: themeOpen }} testID="theme-button"
+                onPress={() => setThemeOpen(!themeOpen)} style={[styles.themeButton, { backgroundColor: colors.accent }]}>
+                <Feather name="droplet" size={16} color={colors.primary} />
+              </Pressable>
             </View>
 
+            {themeOpen ? (
+              <View style={[styles.themePanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <Text style={[styles.themeTitle, { color: colors.foreground }]}>Colour theme</Text>
+                <View style={styles.swatchRow}>
+                  {(Object.keys(THEMES) as ThemeId[]).map((id) => (
+                    <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected: themeId === id }} accessibilityLabel={`${THEMES[id].label} theme`}
+                      onPress={() => { setThemeId(id); void Haptics.selectionAsync().catch(() => undefined); }} style={styles.swatchItem}>
+                      <View style={[styles.swatch, { backgroundColor: THEMES[id].swatch, borderColor: themeId === id ? colors.foreground : 'transparent' }]}>
+                        {themeId === id ? <Feather name="check" size={16} color="#FFFFFF" /> : null}
+                      </View>
+                      <Text style={[styles.swatchLabel, { color: themeId === id ? colors.foreground : colors.mutedForeground }]}>{THEMES[id].label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={[styles.themeTitle, { color: colors.foreground, marginTop: 16 }]}>Appearance</Text>
+                <View style={[styles.segment, { backgroundColor: colors.secondary }]}>
+                  {([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']] as [Appearance, string][]).map(([value, label]) => (
+                    <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: appearance === value }}
+                      onPress={() => setAppearance(value)}
+                      style={[styles.segmentButton, appearance === value ? { backgroundColor: colors.card, borderColor: colors.border } : null]}>
+                      <Text style={[styles.segmentText, { color: appearance === value ? colors.foreground : colors.mutedForeground }]}>{label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={[styles.fieldHelp, { color: colors.mutedForeground, marginTop: 10 }]}>Auto follows your phone’s light or dark setting.</Text>
+              </View>
+            ) : null}
+
             <View style={styles.intro}>
-              <Text style={[styles.eyebrow, { color: colors.primary }]}>YOUR ALARMS</Text>
+              <Text style={[styles.eyebrow, { color: colors.primary }]}>{timeGreeting(now.getHours()).toUpperCase()}</Text>
               <Text style={[styles.heading, { color: colors.foreground }]}>Start your day{ '\n' }your way.</Text>
               <Text style={[styles.dateLine, { color: colors.mutedForeground }]}>{greeting}</Text>
             </View>
 
+            {nextAlarm ? (
+              <Pressable accessibilityRole="button" testID="next-alarm"
+                accessibilityLabel={`Next alarm ${formatClock(nextAlarm.alarm.hour, nextAlarm.alarm.minute)} ${nextAlarm.alarm.hour >= 12 ? 'PM' : 'AM'}, ${formatCountdown(nextAlarm.minutes)}. ${nextAlarm.alarm.phrase}. Tap to edit.`}
+                onPress={() => editAlarm(nextAlarm.alarm)} style={[styles.nextCard, { backgroundColor: colors.primary }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.nextEyebrow, { color: colors.primaryForeground }]}>NEXT ALARM · {formatCountdown(nextAlarm.minutes).toUpperCase()}</Text>
+                  <View style={styles.nextTimeRow}>
+                    <Text style={[styles.nextTime, { color: colors.primaryForeground }]}>{formatClock(nextAlarm.alarm.hour, nextAlarm.alarm.minute)}</Text>
+                    <Text style={[styles.nextPeriod, { color: colors.primaryForeground }]}>{nextAlarm.alarm.hour >= 12 ? 'PM' : 'AM'}</Text>
+                  </View>
+                  <Text numberOfLines={1} style={[styles.nextPhrase, { color: colors.primaryForeground }]}>“{nextAlarm.alarm.phrase}”</Text>
+                </View>
+                <Ionicons name="alarm-outline" size={30} color={colors.primaryForeground} />
+              </Pressable>
+            ) : null}
+
+            {alarms.length > 0 ? alarmsSection : null}
+
+            <View onLayout={(event) => { formYRef.current = event.nativeEvent.layout.y; }}>
+            {alarms.length > 0 ? (
+              <Text style={[styles.formTitle, { color: colors.foreground }]}>{editingId ? 'Edit alarm' : 'New alarm'}</Text>
+            ) : null}
             <View style={[styles.timeCard, { backgroundColor: colors.clockFace }]}>
               <View style={styles.timeCardTop}>
                 <View>
@@ -740,8 +935,18 @@ export default function WakeWordHome() {
                 ]}
               />
               <Text style={[styles.fieldHelp, { color: colors.mutedForeground }]}>
-                This is what your alarm will say.
+                This is what your alarm will say, word for word.
               </Text>
+              {phrase.length === 0 ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.ideaRow} keyboardShouldPersistTaps="handled">
+                  {PHRASE_IDEAS.map((idea) => (
+                    <Pressable key={idea} accessibilityRole="button" accessibilityLabel={`Use phrase: ${idea}`} onPress={() => setPhrase(idea)}
+                      style={[styles.ideaChip, { backgroundColor: colors.accent }]}>
+                      <Text style={[styles.ideaText, { color: colors.accentForeground }]}>{idea}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              ) : null}
             </View>
 
             <View style={styles.formSection}>
@@ -862,6 +1067,9 @@ export default function WakeWordHome() {
                 </>
               )}
             </Pressable>
+            {!saving && phrase.trim().length === 0 ? (
+              <Text style={[styles.disabledHint, { color: colors.mutedForeground }]}>Add a wake-up phrase first, then set your alarm.</Text>
+            ) : null}
             {editingId ? (
               <Pressable
                 testID="cancel-edit"
@@ -886,95 +1094,9 @@ export default function WakeWordHome() {
               Android can speak when your alarm goes off, even if the app is in the background. Allow alarm and notification access when prompted.
             </Text>
 
-            <View style={styles.alarmsHeading}>
-              <View>
-                <Text style={[styles.alarmsTitle, { color: colors.foreground }]}>Your alarms</Text>
-                <Text style={[styles.alarmsSubtitle, { color: colors.mutedForeground }]}>
-                  {activeAlarms.length === 0
-                    ? 'A small nudge, right when you need it'
-                    : `${activeAlarms.length} active ${activeAlarms.length === 1 ? 'alarm' : 'alarms'}`}
-                </Text>
-              </View>
-              <View style={[styles.alarmCount, { backgroundColor: colors.accent }]}>
-                <Text style={[styles.alarmCountText, { color: colors.primary }]}>{activeAlarms.length}</Text>
-              </View>
             </View>
 
-            {alarms.length === 0 ? (
-              <View style={[styles.emptyAlarms, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={[styles.emptyIcon, { backgroundColor: colors.accent }]}>
-                  <Feather name="sun" size={19} color={colors.primary} />
-                </View>
-                <View style={styles.emptyCopy}>
-                  <Text style={[styles.emptyTitle, { color: colors.foreground }]}>A clean slate</Text>
-                  <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                    Set your first alarm above and give tomorrow a voice.
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.alarmList}>
-                {alarms
-                  .slice()
-                  .sort((first, second) => first.hour * 60 + first.minute - (second.hour * 60 + second.minute))
-                  .map((alarm) => (
-                    <View
-                      key={alarm.id}
-                      style={[
-                        styles.alarmCard,
-                        { backgroundColor: colors.card, borderColor: colors.border, opacity: alarm.enabled ? 1 : 0.72 },
-                      ]}
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Edit alarm ${formatClock(alarm.hour, alarm.minute)} for ${alarm.phrase}`}
-                        testID={`edit-alarm-${alarm.id}`}
-                        onPress={() => editAlarm(alarm)}
-                        style={styles.alarmDetails}
-                      >
-                        <View style={styles.alarmTimeRow}>
-                          <Text style={[styles.alarmTime, { color: colors.foreground }]}>{formatClock(alarm.hour, alarm.minute)}</Text>
-                          <Text style={[styles.alarmPeriod, { color: colors.mutedForeground }]}>{alarm.hour >= 12 ? 'PM' : 'AM'}</Text>
-                          <View style={[styles.alarmStatus, { backgroundColor: alarm.enabled ? colors.accent : colors.secondary }]}>
-                            <Text style={[styles.alarmStatusText, { color: alarm.enabled ? colors.primary : colors.mutedForeground }]}>
-                              {alarm.enabled ? 'ON' : 'OFF'}
-                            </Text>
-                          </View>
-                        </View>
-                        <Text numberOfLines={1} style={[styles.alarmPhrase, { color: colors.foreground }]}>
-                          “{alarm.phrase}”
-                        </Text>
-                        <View style={styles.alarmMeta}>
-                          <Feather name="repeat" size={12} color={colors.mutedForeground} />
-                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}</Text>
-                          <View style={styles.metaDot} />
-                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>
-                            {getVoiceMode(alarm.voiceMode).label} voice
-                          </Text>
-                        </View>
-                      </Pressable>
-                      <View style={styles.alarmActions}>
-                        <Switch
-                          accessibilityLabel={`Turn ${alarm.enabled ? 'off' : 'on'} alarm for ${alarm.phrase}`}
-                          testID={`toggle-alarm-${alarm.id}`}
-                          value={alarm.enabled}
-                          onValueChange={(value) => void toggleAlarm(alarm, value)}
-                          trackColor={{ false: colors.border, true: colors.primary }}
-                          thumbColor={colors.card}
-                        />
-                        <Pressable
-                          accessibilityLabel={`Delete alarm for ${alarm.phrase}`}
-                          testID={`delete-alarm-${alarm.id}`}
-                          onPress={() => removeAlarm(alarm)}
-                          style={styles.deleteButton}
-                        >
-                          <Feather name="trash-2" size={16} color={colors.mutedForeground} />
-                        </Pressable>
-                      </View>
-                    </View>
-                  ))}
-              </View>
-            )}
+            {alarms.length === 0 ? alarmsSection : null}
             <View style={styles.footer}>
               <Feather name="shield" size={13} color={colors.mutedForeground} />
               <Text style={[styles.footerText, { color: colors.mutedForeground }]}>Online voices may send phrases to your speech provider.</Text>
@@ -1051,6 +1173,27 @@ const styles = StyleSheet.create({
   app: { flex: 1 },
   safeArea: { flex: 1 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  themeButton: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  themePanel: { borderWidth: 1, borderRadius: 18, padding: 16, marginTop: -14, marginBottom: 24 },
+  themeTitle: { fontFamily: 'Inter_700Bold', fontSize: 13 },
+  swatchRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
+  swatchItem: { alignItems: 'center', gap: 6, minWidth: 64 },
+  swatch: { width: 42, height: 42, borderRadius: 21, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  swatchLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+  segment: { flexDirection: 'row', borderRadius: 12, padding: 3, marginTop: 10 },
+  segmentButton: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: 'transparent' },
+  segmentText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+  nextCard: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 22, padding: 18, marginBottom: 6 },
+  nextEyebrow: { fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1.1, opacity: 0.92 },
+  nextTimeRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 4 },
+  nextTime: { fontFamily: 'Inter_700Bold', fontSize: 34, letterSpacing: -1 },
+  nextPeriod: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
+  nextPhrase: { fontFamily: 'Inter_500Medium', fontSize: 13, marginTop: 2 },
+  formTitle: { fontFamily: 'Inter_700Bold', fontSize: 21, letterSpacing: -0.5, marginTop: 34, marginBottom: 14 },
+  ideaRow: { gap: 7, paddingTop: 10, paddingRight: 8 },
+  ideaChip: { borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
+  ideaText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+  disabledHint: { fontFamily: 'Inter_500Medium', fontSize: 12, textAlign: 'center', marginTop: 9 },
   content: { width: '100%', maxWidth: 520, alignSelf: 'center', paddingHorizontal: 22 },
   loadError: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 14 },
   loadErrorText: { fontFamily: 'Inter_600SemiBold', fontSize: 17, textAlign: 'center' },

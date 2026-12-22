@@ -78,3 +78,80 @@ const colors = {
 
 export default colors;
 
+export type Palette = typeof colors.light;
+export type ThemeId = 'lavender' | 'sunrise' | 'ocean' | 'forest';
+export type Appearance = 'auto' | 'light' | 'dark';
+
+function tone(base: Palette, t: {
+  primary: string; primaryForeground: string; background: string; card: string; foreground: string;
+  mutedForeground: string; secondary: string; secondaryForeground: string; accent: string; accentForeground: string;
+  border: string; clockFace: string; clockMuted: string; clockIconBg: string;
+  ringBackground: string; ringSurface: string; ringOutline: string;
+}): Palette {
+  return {
+    ...base,
+    ...t,
+    text: t.foreground,
+    tint: t.primary,
+    cardForeground: t.foreground,
+    muted: t.secondary,
+    input: t.border,
+    clockText: '#FFFFFF',
+    ringText: '#FFFFFF',
+    ringMuted: t.clockMuted,
+  };
+}
+
+/**
+ * Colour themes. Lavender is the original WakeWord purple and stays the default.
+ * Every text/background pair was checked for WCAG AA contrast (4.5:1) in light and dark.
+ */
+export const THEMES: Record<ThemeId, { label: string; swatch: string; light: Palette; dark: Palette }> = {
+  lavender: { label: 'Lavender', swatch: '#6C3FCB', light: colors.light, dark: colors.dark },
+  sunrise: {
+    label: 'Sunrise', swatch: '#E0703A',
+    light: tone(colors.light, {
+      primary: '#B4410F', primaryForeground: '#FFFFFF', background: '#FFF8F3', card: '#FFFFFF', foreground: '#2B1A14',
+      mutedForeground: '#76675F', secondary: '#FBEFE6', secondaryForeground: '#3D2A22', accent: '#FFEBDC', accentForeground: '#8A3009',
+      border: '#F1DED1', clockFace: '#3A1E24', clockMuted: '#F1C7B6', clockIconBg: '#5A3340',
+      ringBackground: '#22121A', ringSurface: '#3F2630', ringOutline: '#6A4552',
+    }),
+    dark: tone(colors.dark, {
+      primary: '#FFB48A', primaryForeground: '#3A1406', background: '#1B1113', card: '#2A1B1E', foreground: '#FFF4EE',
+      mutedForeground: '#CDB9B0', secondary: '#382529', secondaryForeground: '#FCE9DF', accent: '#4A2B27', accentForeground: '#FFD8C4',
+      border: '#55393A', clockFace: '#3A1E24', clockMuted: '#F1C7B6', clockIconBg: '#5A3340',
+      ringBackground: '#1B1113', ringSurface: '#3F2630', ringOutline: '#6A4552',
+    }),
+  },
+  ocean: {
+    label: 'Ocean', swatch: '#1B8AAD',
+    light: tone(colors.light, {
+      primary: '#0E6A87', primaryForeground: '#FFFFFF', background: '#F4F9FB', card: '#FFFFFF', foreground: '#122630',
+      mutedForeground: '#5F6F77', secondary: '#E7F2F6', secondaryForeground: '#1E3640', accent: '#DDF1F7', accentForeground: '#0A4E64',
+      border: '#D4E6EC', clockFace: '#0E2A3A', clockMuted: '#B6D9E6', clockIconBg: '#1F4459',
+      ringBackground: '#08202C', ringSurface: '#183747', ringOutline: '#2F5468',
+    }),
+    dark: tone(colors.dark, {
+      primary: '#7FD2EA', primaryForeground: '#062430', background: '#0B1820', card: '#13252F', foreground: '#EEF9FC',
+      mutedForeground: '#AFC4CC', secondary: '#1A3340', secondaryForeground: '#E2F5FB', accent: '#1D3F4F', accentForeground: '#CFF1FA',
+      border: '#2B4A59', clockFace: '#0E2A3A', clockMuted: '#B6D9E6', clockIconBg: '#1F4459',
+      ringBackground: '#0B1820', ringSurface: '#183747', ringOutline: '#2F5468',
+    }),
+  },
+  forest: {
+    label: 'Forest', swatch: '#3C8F5F',
+    light: tone(colors.light, {
+      primary: '#2B7049', primaryForeground: '#FFFFFF', background: '#F5F9F6', card: '#FFFFFF', foreground: '#15261B',
+      mutedForeground: '#5F6E64', secondary: '#E8F2EB', secondaryForeground: '#203427', accent: '#E0F2E6', accentForeground: '#1D5436',
+      border: '#D5E6DA', clockFace: '#17301F', clockMuted: '#BFDCC8', clockIconBg: '#2B4A35',
+      ringBackground: '#0F2216', ringSurface: '#203B2A', ringOutline: '#36573F',
+    }),
+    dark: tone(colors.dark, {
+      primary: '#8FD8A8', primaryForeground: '#0B2414', background: '#0D1811', card: '#16261C', foreground: '#EFFAF2',
+      mutedForeground: '#B2C7B9', secondary: '#1D3325', secondaryForeground: '#E4F7EA', accent: '#22402D', accentForeground: '#D3F5DE',
+      border: '#30503B', clockFace: '#17301F', clockMuted: '#BFDCC8', clockIconBg: '#2B4A35',
+      ringBackground: '#0D1811', ringSurface: '#203B2A', ringOutline: '#36573F',
+    }),
+  },
+};
+
