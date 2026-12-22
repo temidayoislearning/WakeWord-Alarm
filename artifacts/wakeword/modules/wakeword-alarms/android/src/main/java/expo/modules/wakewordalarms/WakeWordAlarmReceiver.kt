@@ -173,7 +173,11 @@ class WakeWordAlarmBootReceiver : BroadcastReceiver() {
           }
           val pending = PendingIntent.getBroadcast(context, code, fire, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
           val show = PendingIntent.getActivity(context, code + 1, ringIntentFor(context, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-          manager.setAlarmClock(AlarmManager.AlarmClockInfo(nextOccurrenceFor(System.currentTimeMillis(), item.optInt("hour"), item.optInt("minute"), day), show), pending)
+          val next = nextOccurrenceFor(System.currentTimeMillis(), item.optInt("hour"), item.optInt("minute"), day)
+          manager.setAlarmClock(AlarmManager.AlarmClockInfo(next, show), pending)
+          // Keep a one-time alarm's stored time in step after a time-zone or clock change,
+          // so a later reboot does not mistake a still-pending alarm for a missed one.
+          if (day == -1) prefs.edit().putString(id, item.put("triggerAt", next).toString()).apply()
         }
       }
     }
