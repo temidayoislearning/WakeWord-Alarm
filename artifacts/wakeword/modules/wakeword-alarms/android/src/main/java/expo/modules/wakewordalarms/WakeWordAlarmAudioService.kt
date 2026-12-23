@@ -13,6 +13,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.PowerManager
@@ -23,6 +24,7 @@ import java.util.Locale
 
 class WakeWordAlarmAudioService : Service() {
   companion object {
+    private const val RAMP_START = 0.2f
     @Volatile var currentAlarmId: String? = null
   }
 
@@ -36,6 +38,12 @@ class WakeWordAlarmAudioService : Service() {
   @Volatile private var speechStarted = false
   private var wakeLock: PowerManager.WakeLock? = null
   private var focusRequest: AudioFocusRequest? = null
+  // Gentle wake-up: WakeWord's own playback fades from RAMP_START to full over rampMs.
+  // The phone's alarm volume setting is never changed, so nothing is left altered if
+  // the app is killed mid-ring. 0 means full volume from the first second, as before.
+  private val rampHandler = Handler(Looper.getMainLooper())
+  private var rampStartMs = 0L
+  private var rampMs = 0L
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,6 +58,8 @@ class WakeWordAlarmAudioService : Service() {
     val uri = intent.getStringExtra("recordingUri")
     val voiceId = intent.getStringExtra("voiceId")
     val voiceLanguage = intent.getStringExtra("voiceLanguage")
+    rampMs = intent.getIntExtra("rampSeconds", 0).coerceIn(0, 300) * 1000L
+    rampStartMs = android.os.SystemClock.elapsedRealtime()
     val channelId = "wakeword-voice-alarm"
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -74,6 +84,7 @@ class WakeWordAlarmAudioService : Service() {
 
     acquireWakeLock()
     requestAudioFocus()
+    if (rampMs > 0) rampHandler.post(rampTick)
     if (!uri.isNullOrBlank() && playRecording(uri)) return START_NOT_STICKY
     startSpeech(mode, voiceId, voiceLanguage)
     return START_NOT_STICKY
@@ -86,6 +97,7 @@ class WakeWordAlarmAudioService : Service() {
         setDataSource(this@WakeWordAlarmAudioService, Uri.parse(uri))
         isLooping = true
         prepare()
+        rampVolume().let { setVolume(it, it) }
         start()
       }
       true
@@ -142,11 +154,26 @@ class WakeWordAlarmAudioService : Service() {
     }
   }
 
+  private fun rampVolume(): Float {
+    if (rampMs <= 0) return 1f
+    val progress = ((android.os.SystemClock.elapsedRealtime() - rampStartMs).toFloat() / rampMs).coerceIn(0f, 1f)
+    return RAMP_START + (1f - RAMP_START) * progress
+  }
+
+  private val rampTick: Runnable = object : Runnable {
+    override fun run() {
+      if (!active) return
+      val v = rampVolume()
+      player?.runCatching { setVolume(v, v) }
+      if (v < 1f) rampHandler.postDelayed(this, 250)
+    }
+  }
+
   private fun speakAgain() {
     if (!active || player != null) return
     val sequence = ++utteranceSequence
     speechStarted = false
-    val result = tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "wakeword-alarm") ?: TextToSpeech.ERROR
+    val result = tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, rampVolume()) }, "wakeword-alarm") ?: TextToSpeech.ERROR
     if (result == TextToSpeech.ERROR) {
       playFallback()
       return
@@ -168,6 +195,7 @@ class WakeWordAlarmAudioService : Service() {
         setDataSource(this@WakeWordAlarmAudioService, android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
         isLooping = true
         prepare()
+        rampVolume().let { setVolume(it, it) }
         start()
       }
     } catch (_: Exception) {}
@@ -224,6 +252,7 @@ class WakeWordAlarmAudioService : Service() {
     releaseWakeLock()
     abandonAudioFocus()
     handler.removeCallbacksAndMessages(null)
+    rampHandler.removeCallbacksAndMessages(null)
     tts?.stop()
     tts?.shutdown()
     tts = null
@@ -238,7 +267,7 @@ class WakeWordAlarmAudioService : Service() {
   }
 }
 
-internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null) {
+internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0) {
   val intent = Intent(context, WakeWordAlarmAudioService::class.java).apply {
     putExtra("alarmId", id)
     putExtra("phrase", phrase)
@@ -246,6 +275,7 @@ internal fun startWakeWordAudio(context: Context, id: String, phrase: String, vo
     putExtra("recordingUri", recordingUri)
     putExtra("voiceId", voiceId)
     putExtra("voiceLanguage", voiceLanguage)
+    putExtra("rampSeconds", rampSeconds)
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
 }

@@ -34,7 +34,7 @@ class WakeWordAlarmsModule : Module() {
       val voiceId = input["voiceId"] as? String ?: ""
       val voiceLanguage = input["voiceLanguage"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).toString()).apply()
+        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).toString()).apply()
       persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
       val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
       if (!allowed) {
@@ -142,7 +142,7 @@ class WakeWordAlarmsModule : Module() {
       val voiceId = input["voiceId"] as? String ?: ""
       val voiceLanguage = input["voiceLanguage"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", mode).put("recordingUri", uri).put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).toString()).apply()
+        .putString(id, org.json.JSONObject().put("voiceMode", mode).put("recordingUri", uri).put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).toString()).apply()
     }
 
     AsyncFunction("startAlarmAudio") { input: Map<String, Any?> ->
@@ -150,7 +150,7 @@ class WakeWordAlarmsModule : Module() {
       val id = input["id"] as? String ?: return@AsyncFunction false
       val phrase = input["phrase"] as? String ?: "Wake up"
       try {
-        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String)
+        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String, ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300))
         true
       } catch (_: Exception) { false }
     }

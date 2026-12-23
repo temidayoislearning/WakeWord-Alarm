@@ -13,6 +13,7 @@ export type NativeAlarmInput = {
   voiceLanguage?: string;
   /** Minutes until a snoozed alarm rings again: 5, 10 or 15. Defaults to 5. */
   snoozeMinutes?: number;
+  rampSeconds?: number;
 };
 
 export type DeviceVoice = {

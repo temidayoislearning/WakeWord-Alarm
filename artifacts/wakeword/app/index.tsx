@@ -47,6 +47,8 @@ type WakeAlarm = {
   days: number[];
   /** 5, 10 or 15. Older saved alarms have none and use 5. */
   snoozeMinutes?: number;
+  /** Seconds to fade from quiet to full volume; 0 or missing = full volume at once. */
+  rampSeconds?: number;
   /** Ring this many minutes later on Saturday and Sunday. 0 or missing = off. */
   sleepInMinutes?: number;
   enabled: boolean;
@@ -111,6 +113,12 @@ function formatCountdown(minutes: number) {
     return `in ${days} ${days === 1 ? 'day' : 'days'}`;
   }
   return hours ? `in ${hours} h ${minutes % 60} min` : `in ${minutes} min`;
+}
+
+const RAMP_OPTIONS = [0, 30, 60, 120];
+function rampLabel(seconds: number) {
+  if (seconds <= 0) return 'Off';
+  return seconds < 60 ? `${seconds} s` : `${seconds / 60} min`;
 }
 
 const PHRASE_IDEAS = ['Good morning! Time to get up', 'Gym time, let’s go', 'Your 9 AM class starts soon', 'Take your medicine'];
@@ -194,6 +202,7 @@ export default function WakeWordHome() {
   const [recordingExpanded, setRecordingExpanded] = useState(false);
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [snoozeMinutes, setSnoozeMinutes] = useState(5);
+  const [rampSeconds, setRampSeconds] = useState(0);
   const [sleepInMinutes, setSleepInMinutes] = useState(0);
   const [bedtimeHours, setBedtimeHours] = useState<number | null>(null);
   const [bedtimeBlocked, setBedtimeBlocked] = useState(false);
@@ -467,6 +476,7 @@ export default function WakeWordHome() {
         recordingUri,
         days: [...days].sort(),
         snoozeMinutes,
+        rampSeconds,
         sleepInMinutes: hasWeekend(days) ? sleepInMinutes : 0,
         enabled: true,
         notificationIds: [],
@@ -529,6 +539,7 @@ export default function WakeWordHome() {
     setRecordingExpanded(Boolean(alarm.recordingUri));
     setDays([...alarm.days]);
     setSnoozeMinutes(alarm.snoozeMinutes ?? 5);
+    setRampSeconds(alarm.rampSeconds ?? 0);
     setSleepInMinutes(alarm.sleepInMinutes ?? 0);
     void Haptics.selectionAsync().catch(() => undefined);
     // The form sits below the alarm list, so bring it into view.
@@ -1185,6 +1196,40 @@ export default function WakeWordHome() {
             <View style={styles.formSection}>
               <View style={styles.fieldHeading}>
                 <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
+                  <Feather name="volume-1" size={15} color={colors.primary} />
+                </View>
+                <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Gentle start</Text>
+                <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>{rampLabel(rampSeconds)}</Text>
+              </View>
+              <View style={styles.dayQuickActions} accessibilityRole="radiogroup">
+                {RAMP_OPTIONS.map((value) => (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: rampSeconds === value }}
+                    accessibilityLabel={value === 0 ? 'Full volume straight away' : `Fade up to full volume over ${rampLabel(value)}`}
+                    testID={`ramp-${value}`}
+                    onPress={() => { setRampSeconds(value); void Haptics.selectionAsync().catch(() => undefined); }}
+                    style={[styles.quickDayButton, styles.snoozeChoice, {
+                      backgroundColor: rampSeconds === value ? colors.accent : colors.card,
+                      borderColor: rampSeconds === value ? colors.primary : colors.border,
+                    }]}
+                  >
+                    <Text style={[styles.quickDayText, { color: colors.foreground }]}>{value === 0 ? 'Off' : rampLabel(value)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Text style={[styles.fieldHelp, { color: colors.mutedForeground }]}>
+                {rampSeconds === 0
+                  ? 'Rings at your alarm volume from the first second.'
+                  : `Starts quiet and reaches your full alarm volume after ${rampLabel(rampSeconds)}. Your phone's volume setting isn't changed.`}
+                {Platform.OS === 'ios' ? ' Android only: the iPhone system alarm uses its own sound.' : ''}
+              </Text>
+            </View>
+
+            <View style={styles.formSection}>
+              <View style={styles.fieldHeading}>
+                <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
                   <Feather name="moon" size={15} color={colors.primary} />
                 </View>
                 <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Snooze length</Text>
@@ -1248,6 +1293,7 @@ export default function WakeWordHome() {
                   setRecordingUri(undefined);
                   setDays([0, 1, 2, 3, 4]);
                   setSnoozeMinutes(5);
+                  setRampSeconds(0);
                   setSleepInMinutes(0);
                   setHour12(7);
                   setMinute(0);

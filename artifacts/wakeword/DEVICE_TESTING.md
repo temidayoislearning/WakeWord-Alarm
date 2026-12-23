@@ -65,6 +65,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T18 | Bedtime follows alarms | Change or switch off an alarm: the "Next reminder" line updates and no reminder comes for the switched-off alarm | ⬜ | |
 | T19 | Weekend sleep-in rings later | Every-day 6:30 alarm with +1 h: Sat/Sun ring at 7:30, Mon–Fri still at 6:30 (check the next-alarm card on Friday night) | ⬜ | |
 | T20 | Sleep-in off removes the late ring | Set sleep-in to Off on that alarm: weekend ring goes back to 6:30, no extra 7:30 ring | ⬜ | |
+| T21 | Gentle start fades up | Alarm with Gentle start 1 min (use Test, then a real locked-phone ring): starts quiet but clearly audible, full alarm volume by about 1 minute; phone's alarm volume slider unchanged afterwards | ⬜ | |
+| T22 | Gentle start with recording and fallback | Same with a recorded voice, and with Wi-Fi off and an online voice (fallback tone): both fade up too | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

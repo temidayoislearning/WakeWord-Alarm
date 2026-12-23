@@ -16,6 +16,7 @@ export type SchedulableWakeAlarm = {
   voiceId?: string;
   voiceLanguage?: string;
   snoozeMinutes?: number;
+  rampSeconds?: number;
   /** Ring this much later on Saturday and Sunday (repeating alarms only). */
   sleepInMinutes?: number;
 };

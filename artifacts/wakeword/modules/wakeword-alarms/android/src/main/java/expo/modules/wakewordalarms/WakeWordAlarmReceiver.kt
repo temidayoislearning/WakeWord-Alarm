@@ -46,7 +46,7 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
       org.json.JSONObject(context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).getString(id, "{}") ?: "{}")
     }.getOrNull()
     try {
-      startWakeWordAudio(context, id, phrase, settings?.optString("voiceMode", "focused"), settings?.optString("recordingUri", ""), settings?.optString("voiceId", ""), settings?.optString("voiceLanguage", ""))
+      startWakeWordAudio(context, id, phrase, settings?.optString("voiceMode", "focused"), settings?.optString("recordingUri", ""), settings?.optString("voiceId", ""), settings?.optString("voiceLanguage", ""), settings?.optInt("rampSeconds", 0) ?: 0)
     } catch (_: Exception) {
       // Keep the alarm notification as a fallback if Android refuses the service.
       postAlarmNotification(context, id, phrase)
