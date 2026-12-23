@@ -72,6 +72,7 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T25 | Glow is not shown as the next alarm | While a glow is scheduled, the status bar / lock screen alarm time still shows the real alarm time, not the glow time | ⬜ | |
 | T26 | Tap closes only the glow | Tap the glow: it closes and the screen can turn off, and the alarm still rings on time | ⬜ | |
 | T27 | Glow off / deleted alarm | Switch the glow to Off (or delete the alarm): no glow appears before it | ⬜ | |
+| T28 | Lock screen is back after the alarm | After Stop (and after Snooze), press power and power again: the normal lock screen shows, not WakeWord. Opening WakeWord from a locked phone without an alarm still asks to unlock | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

@@ -34,7 +34,7 @@ import { SLEEP_IN_OPTIONS, baseAlarmId, formatSleepIn, hasWeekend, partForId, sc
 import { GLOW_OPTIONS } from '@/lib/sunriseGlow';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
-import { acknowledgeDismissedOneTimeAlarms, getDismissedOneTimeAlarms, openNativeAlarmSettings, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
+import { acknowledgeDismissedOneTimeAlarms, getDismissedOneTimeAlarms, openNativeAlarmSettings, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 type WakeAlarm = {
   id: string;
@@ -213,6 +213,16 @@ export default function WakeWordHome() {
   const [editingId, setEditingId] = useState<string | null>(null);
   // isTest marks a "Test ring": it plays like the real alarm but never changes saved alarms.
   const [ringingAlarm, setRingingAlarm] = useState<(WakeAlarm & { isTest?: boolean }) | null>(null);
+  // Android: the ring screen may show over the lock screen only while it is up.
+  // Only send "off" after an "on": on a cold start from the alarm the native side has already
+  // switched this on, and the first, not-yet-ringing render must not undo it.
+  const isRinging = ringingAlarm !== null;
+  const overLockRequestedRef = useRef(false);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || isRinging === overLockRequestedRef.current) return;
+    overLockRequestedRef.current = isRinging;
+    void setRingOverLockScreen(isRinging).catch(() => undefined);
+  }, [isRinging]);
   const [nativeVoiceActive, setNativeVoiceActive] = useState(false);
   const startingAlarmRef = useRef<string | null>(null);
   const audioPlayer = useAudioPlayer(null);

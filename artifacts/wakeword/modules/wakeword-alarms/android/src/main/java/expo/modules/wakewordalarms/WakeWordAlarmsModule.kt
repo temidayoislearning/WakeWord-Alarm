@@ -169,6 +169,12 @@ class WakeWordAlarmsModule : Module() {
       prefs.edit().putStringSet("ids", remaining).apply()
     }
 
+    AsyncFunction("setRingOverLockScreen") { on: Boolean ->
+      RingOverLockScreenListener.requestedByApp = on
+      val activity = appContext.currentActivity ?: RingOverLockScreenListener.activity ?: return@AsyncFunction
+      activity.runOnUiThread { applyRingOverLockScreen(activity, on) }
+    }
+
     AsyncFunction("cancelAlarm") { id: String ->
       val context = appContext.reactContext ?: return@AsyncFunction
       cancelStored(context, id)

@@ -47,6 +47,7 @@ type WakeWordAlarmsNative = {
   openAlarmSettings(): Promise<void>;
   getDismissedOneTimeAlarms?(): Promise<string[]>;
   acknowledgeDismissedOneTimeAlarms?(ids: string[]): Promise<void>;
+  setRingOverLockScreen?(on: boolean): Promise<void>;
 };
 
 let nativeModule: WakeWordAlarmsNative | null | undefined;
@@ -108,6 +109,12 @@ export async function getDismissedOneTimeAlarms() {
 export async function acknowledgeDismissedOneTimeAlarms(ids: string[]) {
   const module = getNativeModule();
   if (module?.acknowledgeDismissedOneTimeAlarms) await module.acknowledgeDismissedOneTimeAlarms(ids);
+}
+
+/** Android: show the ring screen above the lock screen while it is up; off again afterwards. */
+export async function setRingOverLockScreen(on: boolean): Promise<void> {
+  const module = getNativeModule();
+  if (module?.setRingOverLockScreen) await module.setRingOverLockScreen(on);
 }
 
 export async function startNativeAlarmAudio(alarm: NativeAlarmInput): Promise<boolean> {
