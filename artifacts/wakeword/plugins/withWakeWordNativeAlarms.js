@@ -40,6 +40,22 @@ const withWakeWordAndroidAlarmManifest = (config) =>
         'android:foregroundServiceType': 'mediaPlayback',
       } });
     }
+    // Silent sunrise glow before an alarm. Only this small screen may appear over the lock
+    // screen; it shows no alarms or settings, just the glow and the alarm time.
+    application.activity = application.activity ?? [];
+    if (!application.activity.some((activity) => activity.$?.['android:name'] === 'expo.modules.wakewordalarms.SunriseGlowActivity')) {
+      application.activity.push({ $: {
+        'android:name': 'expo.modules.wakewordalarms.SunriseGlowActivity',
+        'android:exported': 'false',
+        'android:showWhenLocked': 'true',
+        'android:turnScreenOn': 'true',
+        'android:excludeFromRecents': 'true',
+        'android:taskAffinity': '',
+        'android:launchMode': 'singleInstance',
+        'android:screenOrientation': 'portrait',
+        'android:theme': '@android:style/Theme.Black.NoTitleBar.Fullscreen',
+      } });
+    }
     application.receiver = application.receiver ?? [];
     const receivers = [
       {

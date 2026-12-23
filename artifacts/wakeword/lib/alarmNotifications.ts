@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { cancelNativeAlarm, scheduleNativeAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 import { schedulingParts, weekendCompanionId } from '@/lib/sleepIn';
+import { allGlowIds, glowParts } from '@/lib/sunriseGlow';
 
 export const ALARM_CHANNEL_ID = 'wakeword-alarms';
 
@@ -17,6 +18,7 @@ export type SchedulableWakeAlarm = {
   voiceLanguage?: string;
   snoozeMinutes?: number;
   rampSeconds?: number;
+  glowMinutes?: number;
   /** Ring this much later on Saturday and Sunday (repeating alarms only). */
   sleepInMinutes?: number;
 };
@@ -73,6 +75,7 @@ export async function scheduleWakeAlarm(alarm: SchedulableWakeAlarm) {
   await cancelNativeAlarm(weekendCompanionId(alarm.id)).catch(() => undefined);
   const results = [];
   for (const part of schedulingParts(alarm)) results.push(await scheduleOnePart(part));
+  await scheduleGlows(alarm);
   return {
     notificationIds: results.flatMap((result) => result.notificationIds),
     notificationsAllowed: results.every((result) => result.notificationsAllowed),
@@ -80,6 +83,17 @@ export async function scheduleWakeAlarm(alarm: SchedulableWakeAlarm) {
     nativeAlarmScheduled: results.every((result) => result.nativeAlarmScheduled),
     nativeAlarmReason: results.find((result) => result.nativeAlarmReason)?.nativeAlarmReason,
   };
+}
+
+/**
+ * The sunrise glow is Android only: on iOS a native alarm always rings, so a glow there would
+ * be a second, early alarm. It is best effort: if it can't be scheduled the alarm itself is
+ * unaffected, so its result is not reported.
+ */
+async function scheduleGlows(alarm: SchedulableWakeAlarm) {
+  for (const glow of allGlowIds(alarm.id)) await cancelNativeAlarm(glow).catch(() => undefined);
+  if (Platform.OS !== 'android') return;
+  for (const glow of glowParts(alarm)) await scheduleNativeAlarm(glow).catch(() => undefined);
 }
 
 async function scheduleOnePart(alarm: SchedulableWakeAlarm) {
@@ -173,4 +187,5 @@ export async function cancelWakeAlarmNotifications(ids: string[]) {
 export async function cancelWakeAlarmNative(id: string) {
   await cancelNativeAlarm(id).catch(() => undefined);
   await cancelNativeAlarm(weekendCompanionId(id)).catch(() => undefined);
+  for (const glow of allGlowIds(id)) await cancelNativeAlarm(glow).catch(() => undefined);
 }

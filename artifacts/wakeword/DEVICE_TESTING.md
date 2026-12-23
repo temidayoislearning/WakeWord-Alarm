@@ -67,6 +67,11 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T20 | Sleep-in off removes the late ring | Set sleep-in to Off on that alarm: weekend ring goes back to 6:30, no extra 7:30 ring | ⬜ | |
 | T21 | Gentle start fades up | Alarm with Gentle start 1 min (use Test, then a real locked-phone ring): starts quiet but clearly audible, full alarm volume by about 1 minute; phone's alarm volume slider unchanged afterwards | ⬜ | |
 | T22 | Gentle start with recording and fallback | Same with a recorded voice, and with Wi-Fi off and an online voice (fallback tone): both fade up too | ⬜ | |
+| T23 | Sunrise glow appears on a locked phone | Alarm 15 min ahead with Sunrise glow 10 min, lock the phone, screen off: at 5 min ahead the screen turns on by itself, very dim and dark red, over the lock screen, with no sound | ⬜ | |
+| T24 | Glow brightens, then hands over to the alarm | Over those minutes it moves to orange and warm light and gets brighter; when the alarm rings the glow closes and the ring screen or notification takes over | ⬜ | |
+| T25 | Glow is not shown as the next alarm | While a glow is scheduled, the status bar / lock screen alarm time still shows the real alarm time, not the glow time | ⬜ | |
+| T26 | Tap closes only the glow | Tap the glow: it closes and the screen can turn off, and the alarm still rings on time | ⬜ | |
+| T27 | Glow off / deleted alarm | Switch the glow to Off (or delete the alarm): no glow appears before it | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

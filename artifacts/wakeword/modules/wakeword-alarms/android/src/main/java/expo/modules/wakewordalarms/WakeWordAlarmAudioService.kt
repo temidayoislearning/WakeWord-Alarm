@@ -82,6 +82,8 @@ class WakeWordAlarmAudioService : Service() {
       .build()
     startForeground(id.hashCode().let { if (it == 0) 1 else it }, notification)
 
+    // The alarm is ringing now, so close any sunrise glow that led up to it.
+    runCatching { endSunriseGlow(this, id) }
     acquireWakeLock()
     requestAudioFocus()
     if (rampMs > 0) rampHandler.post(rampTick)

@@ -33,7 +33,9 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
         val days = org.json.JSONObject(raw).optJSONArray("days")
         days == null || days.length() == 0
       }.getOrDefault(false)
-      if (isOneTime) {
+      if (isOneTime && isGlowId(id)) {
+        prefs.edit().remove(id).apply()
+      } else if (isOneTime) {
         prefs.edit().remove(id).apply()
         // Let the app switch this alarm off the next time it opens.
         val dismissedPrefs = context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
@@ -45,6 +47,11 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
     val settings = runCatching {
       org.json.JSONObject(context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).getString(id, "{}") ?: "{}")
     }.getOrNull()
+    if (isGlowId(id)) {
+      // A sunrise glow is silent and never rings: it only lights the screen before the alarm.
+      runCatching { startSunriseGlow(context, id, settings?.optInt("glowMinutes", 20) ?: 20) }
+      return
+    }
     try {
       startWakeWordAudio(context, id, phrase, settings?.optString("voiceMode", "focused"), settings?.optString("recordingUri", ""), settings?.optString("voiceId", ""), settings?.optString("voiceLanguage", ""), settings?.optInt("rampSeconds", 0) ?: 0)
     } catch (_: Exception) {
@@ -69,7 +76,7 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
     }
     val pending = PendingIntent.getBroadcast(context, requestCode, fire, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val show = PendingIntent.getActivity(context, requestCode + 1, ringIntentFor(context, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    manager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pending)
+    armAlarm(manager, id, triggerAt, show, pending)
   }
 
   private fun postAlarmNotification(context: Context, id: String, phrase: String) {
@@ -152,6 +159,7 @@ class WakeWordAlarmBootReceiver : BroadcastReceiver() {
         if ((days == null || days.length() == 0) && triggerAt in 1 until now) {
           // A one-time alarm passed while the phone was off. Don't silently move it to tomorrow.
           prefs.edit().remove(id).apply()
+          if (isGlowId(id)) return@runCatching // a missed glow needs no notice
           val dismissedPrefs = context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
           val dismissed = dismissedPrefs.getStringSet("ids", emptySet())?.toMutableSet() ?: mutableSetOf()
           dismissed.add(id)
@@ -174,7 +182,7 @@ class WakeWordAlarmBootReceiver : BroadcastReceiver() {
           val pending = PendingIntent.getBroadcast(context, code, fire, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
           val show = PendingIntent.getActivity(context, code + 1, ringIntentFor(context, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
           val next = nextOccurrenceFor(System.currentTimeMillis(), item.optInt("hour"), item.optInt("minute"), day)
-          manager.setAlarmClock(AlarmManager.AlarmClockInfo(next, show), pending)
+          armAlarm(manager, id, next, show, pending)
           // Keep a one-time alarm's stored time in step after a time-zone or clock change,
           // so a later reboot does not mistake a still-pending alarm for a missed one.
           if (day == -1) prefs.edit().putString(id, item.put("triggerAt", next).toString()).apply()
@@ -182,6 +190,16 @@ class WakeWordAlarmBootReceiver : BroadcastReceiver() {
       }
     }
   }
+}
+
+/**
+ * Real alarms use setAlarmClock (shown as the phone's next alarm, highest reliability).
+ * A sunrise glow is not an alarm, so it uses a plain exact alarm and doesn't replace the
+ * real alarm time in the status bar or on the lock screen.
+ */
+internal fun armAlarm(manager: AlarmManager, id: String, triggerAt: Long, show: PendingIntent, pending: PendingIntent) {
+  if (isGlowId(id)) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+  else manager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pending)
 }
 
 internal fun scheduleSnoozeAt(context: Context, id: String, phrase: String, triggerAt: Long) {

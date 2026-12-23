@@ -31,6 +31,7 @@ import { VoiceModePicker } from '@/components/VoiceModePicker';
 import { HoldToStopButton } from '@/components/HoldToStopButton';
 import { VoiceModeId, getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes';
 import { SLEEP_IN_OPTIONS, baseAlarmId, formatSleepIn, hasWeekend, partForId, schedulingParts } from '@/lib/sleepIn';
+import { GLOW_OPTIONS } from '@/lib/sunriseGlow';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
 import { acknowledgeDismissedOneTimeAlarms, getDismissedOneTimeAlarms, openNativeAlarmSettings, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
@@ -49,6 +50,8 @@ type WakeAlarm = {
   snoozeMinutes?: number;
   /** Seconds to fade from quiet to full volume; 0 or missing = full volume at once. */
   rampSeconds?: number;
+  /** Minutes of silent sunrise glow before the alarm (Android); 0 or missing = off. */
+  glowMinutes?: number;
   /** Ring this many minutes later on Saturday and Sunday. 0 or missing = off. */
   sleepInMinutes?: number;
   enabled: boolean;
@@ -203,6 +206,7 @@ export default function WakeWordHome() {
   const [days, setDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [snoozeMinutes, setSnoozeMinutes] = useState(5);
   const [rampSeconds, setRampSeconds] = useState(0);
+  const [glowMinutes, setGlowMinutes] = useState(0);
   const [sleepInMinutes, setSleepInMinutes] = useState(0);
   const [bedtimeHours, setBedtimeHours] = useState<number | null>(null);
   const [bedtimeBlocked, setBedtimeBlocked] = useState(false);
@@ -477,6 +481,7 @@ export default function WakeWordHome() {
         days: [...days].sort(),
         snoozeMinutes,
         rampSeconds,
+        glowMinutes,
         sleepInMinutes: hasWeekend(days) ? sleepInMinutes : 0,
         enabled: true,
         notificationIds: [],
@@ -540,6 +545,7 @@ export default function WakeWordHome() {
     setDays([...alarm.days]);
     setSnoozeMinutes(alarm.snoozeMinutes ?? 5);
     setRampSeconds(alarm.rampSeconds ?? 0);
+    setGlowMinutes(alarm.glowMinutes ?? 0);
     setSleepInMinutes(alarm.sleepInMinutes ?? 0);
     void Haptics.selectionAsync().catch(() => undefined);
     // The form sits below the alarm list, so bring it into view.
@@ -771,7 +777,7 @@ export default function WakeWordHome() {
                         </Text>
                         <View style={styles.alarmMeta}>
                           <Feather name="repeat" size={12} color={colors.mutedForeground} />
-                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}{alarm.sleepInMinutes && hasWeekend(alarm.days) ? ` · weekends ${formatSleepIn(alarm.sleepInMinutes)}` : ''}</Text>
+                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}{alarm.sleepInMinutes && hasWeekend(alarm.days) ? ` · weekends ${formatSleepIn(alarm.sleepInMinutes)}` : ''}{alarm.glowMinutes && Platform.OS !== 'ios' ? ` · sunrise ${alarm.glowMinutes} min` : ''}</Text>
                           <View style={styles.metaDot} />
                           <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>
                             {getVoiceMode(alarm.voiceMode).label} voice
@@ -1193,6 +1199,41 @@ export default function WakeWordHome() {
               </View>
             ) : null}
 
+            {Platform.OS !== 'ios' ? (
+              <View style={styles.formSection}>
+                <View style={styles.fieldHeading}>
+                  <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
+                    <Feather name="sunrise" size={15} color={colors.primary} />
+                  </View>
+                  <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Sunrise glow</Text>
+                  <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>{glowMinutes ? `${glowMinutes} min before` : 'Off'}</Text>
+                </View>
+                <View style={styles.dayQuickActions} accessibilityRole="radiogroup">
+                  {GLOW_OPTIONS.map((value) => (
+                    <Pressable
+                      key={value}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: glowMinutes === value }}
+                      accessibilityLabel={value === 0 ? 'No sunrise glow' : `Start a sunrise glow ${value} minutes before the alarm`}
+                      testID={`glow-${value}`}
+                      onPress={() => { setGlowMinutes(value); void Haptics.selectionAsync().catch(() => undefined); }}
+                      style={[styles.quickDayButton, styles.snoozeChoice, {
+                        backgroundColor: glowMinutes === value ? colors.accent : colors.card,
+                        borderColor: glowMinutes === value ? colors.primary : colors.border,
+                      }]}
+                    >
+                      <Text style={[styles.quickDayText, { color: colors.foreground }]}>{value === 0 ? 'Off' : `${value} min`}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <Text style={[styles.fieldHelp, { color: colors.mutedForeground }]}>
+                  {glowMinutes === 0
+                    ? 'The screen stays dark until the alarm rings.'
+                    : `${glowMinutes} minutes before, the screen silently fades from dark red to warm light and slowly brightens. Leave the phone face up where you can see it. Tap the glow to close it; the alarm stays on. Uses some battery.`}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.formSection}>
               <View style={styles.fieldHeading}>
                 <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
@@ -1294,6 +1335,7 @@ export default function WakeWordHome() {
                   setDays([0, 1, 2, 3, 4]);
                   setSnoozeMinutes(5);
                   setRampSeconds(0);
+                  setGlowMinutes(0);
                   setSleepInMinutes(0);
                   setHour12(7);
                   setMinute(0);

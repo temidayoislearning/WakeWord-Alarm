@@ -34,7 +34,7 @@ class WakeWordAlarmsModule : Module() {
       val voiceId = input["voiceId"] as? String ?: ""
       val voiceLanguage = input["voiceLanguage"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).toString()).apply()
+        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).put("glowMinutes", ((input["glowMinutes"] as? Number)?.toInt() ?: 0).coerceIn(0, 60)).toString()).apply()
       persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
       val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
       if (!allowed) {
@@ -73,7 +73,7 @@ class WakeWordAlarmsModule : Module() {
           ringIntent(context, id),
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        manager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pending)
+        armAlarm(manager, id, triggerAt, show, pending)
       }
       val fullScreenAllowed = Build.VERSION.SDK_INT < 34 ||
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).canUseFullScreenIntent()
@@ -172,6 +172,7 @@ class WakeWordAlarmsModule : Module() {
     AsyncFunction("cancelAlarm") { id: String ->
       val context = appContext.reactContext ?: return@AsyncFunction
       cancelStored(context, id)
+      if (isGlowId(id)) endSunriseGlow(context, id.removeSuffix("~glow"))
     }
 
     AsyncFunction("snoozeAlarm") { id: String, phrase: String, minutes: Int? ->
