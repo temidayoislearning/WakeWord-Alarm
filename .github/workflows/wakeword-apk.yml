@@ -85,10 +85,7 @@ jobs:
             cat startup-view.xml
             if grep -q "Something went wrong" startup-view.xml; then exit 1; fi
             if ! grep -q "SET YOUR ALARM" startup-view.xml; then exit 1; fi
-            adb shell input swipe 160 540 160 250 500
-            sleep 2
-            adb shell uiautomator dump /sdcard/voice.xml
-            adb shell cat /sdcard/voice.xml > voice-before.xml
+            for i in $(seq 1 12); do adb shell uiautomator dump /sdcard/voice.xml >/dev/null; adb shell cat /sdcard/voice.xml > voice-before.xml; python3 -c 'import xml.etree.ElementTree as E,re,sys; n=[x for x in E.parse("voice-before.xml").iter() if x.get("text")=="Accent & voice"]; y=int(re.findall("[0-9]+",n[0].get("bounds"))[1]) if n else -1; sys.exit(0 if 0 <= y < 330 else 1)' && break; adb shell input swipe 160 540 160 340 500; sleep 2; done
             python3 -c 'import xml.etree.ElementTree as E,re,subprocess; n=next(x for x in E.parse("voice-before.xml").iter() if x.get("text")=="Accent & voice"); a=list(map(int,re.findall("[0-9]+",n.get("bounds")))); subprocess.run(["adb","shell","input","tap",str((a[0]+a[2])//2),str((a[1]+a[3])//2)],check=True)'
             sleep 3
             adb shell uiautomator dump /sdcard/voice-open.xml
