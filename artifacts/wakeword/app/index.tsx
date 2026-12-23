@@ -34,9 +34,10 @@ import { VoiceModeId, getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes'
 import { SLEEP_IN_OPTIONS, baseAlarmId, formatSleepIn, hasWeekend, partForId, schedulingParts } from '@/lib/sleepIn';
 import { GLOW_OPTIONS } from '@/lib/sunriseGlow';
 import { NightClock } from '@/components/NightClock';
+import { loadNap, NAP_ID, NAP_OPTIONS, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
-import { acknowledgeDismissedOneTimeAlarms, getDismissedOneTimeAlarms, openNativeAlarmSettings, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
+import { acknowledgeDismissedOneTimeAlarms, cancelNativeAlarm, getDismissedOneTimeAlarms, openNativeAlarmSettings, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 type WakeAlarm = {
   id: string;
@@ -196,6 +197,9 @@ export default function WakeWordHome() {
   const [saving, setSaving] = useState(false);
   const [now, setNow] = useState(new Date());
   const [nightClockOpen, setNightClockOpen] = useState(false);
+  const [nap, setNap] = useState<Nap | null>(null);
+  const napRef = useRef<Nap | null>(null);
+  const napRungRef = useRef(false);
   const { width: windowWidth } = useWindowDimensions();
 
   const [hour12, setHour12] = useState(7);
@@ -227,6 +231,20 @@ export default function WakeWordHome() {
     overLockRequestedRef.current = isRinging;
     void setRingOverLockScreen(isRinging).catch(() => undefined);
   }, [isRinging]);
+  useEffect(() => {
+    void loadNap().then((stored) => {
+      napRef.current = stored;
+      setNap(stored);
+      napRungRef.current = stored !== null && stored.endsAt <= Date.now();
+    });
+  }, []);
+  // In-app fallback (and the web preview): ring the nap at its end time while WakeWord is open.
+  useEffect(() => {
+    if (!nap || napRungRef.current || ringingRef.current || now.getTime() < nap.endsAt) return;
+    napRungRef.current = true;
+    startRinging(napRingAlarm(nap));
+  }, [now, nap]);
+
   // An alarm ringing ends the night: close the night clock so it doesn't come back after Stop.
   useEffect(() => {
     if (isRinging) setNightClockOpen(false);
@@ -315,8 +333,60 @@ export default function WakeWordHome() {
     })();
   }, []);
 
+  // A nap rings like a one-time alarm, in the voice of your next alarm (or the default voice).
+  const napRingAlarm = (current: Nap): WakeAlarm => {
+    const voiceFrom = alarmsRef.current.find((item) => item.enabled) ?? alarmsRef.current[0];
+    const end = new Date(current.endsAt);
+    return {
+      id: NAP_ID, hour: end.getHours(), minute: end.getMinutes(), phrase: NAP_PHRASE, days: [], enabled: true, notificationIds: [],
+      voiceMode: voiceFrom?.voiceMode ?? DEFAULT_VOICE, voiceId: voiceFrom?.voiceId, voiceLanguage: voiceFrom?.voiceLanguage, snoozeMinutes: 5,
+    };
+  };
+
+  const updateNap = (next: Nap | null) => {
+    napRef.current = next;
+    setNap(next);
+    void saveNap(next).catch(() => undefined);
+  };
+
+  const startNap = async (minutes: number) => {
+    void Haptics.selectionAsync().catch(() => undefined);
+    const next: Nap = { endsAt: Date.now() + minutes * 60 * 1000, minutes };
+    napRungRef.current = false;
+    updateNap(next);
+    const ring = napRingAlarm(next);
+    await syncNativeAlarmAudioSettings(ring).catch(() => undefined);
+    const scheduled = Platform.OS === 'web' ? false : await snoozeNativeAlarm(NAP_ID, NAP_PHRASE, minutes).catch(() => false);
+    if (scheduled || Platform.OS === 'web') return;
+    // No native alarm here (older iPhone, or exact alarms not allowed): fall back to a notification.
+    try {
+      const permission = await Notifications.getPermissionsAsync();
+      const granted = permission.granted || (await Notifications.requestPermissionsAsync()).granted;
+      if (!granted) return;
+      const notificationId = await Notifications.scheduleNotificationAsync({
+        content: { title: 'Nap over', body: NAP_PHRASE, sound: 'default', data: { alarmId: NAP_ID } },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: new Date(next.endsAt),
+          ...(Platform.OS === 'android' ? { channelId: 'wakeword-alarms' } : {}),
+        },
+      });
+      updateNap({ ...next, notificationId });
+    } catch {
+      // The in-app timer below still rings while WakeWord is open.
+    }
+  };
+
+  const cancelNap = async () => {
+    const current = napRef.current;
+    updateNap(null);
+    await cancelNativeAlarm(NAP_ID).catch(() => undefined);
+    if (current?.notificationId) await Notifications.cancelScheduledNotificationAsync(current.notificationId).catch(() => undefined);
+  };
+
   // A native alarm may be an alarm's weekend companion (<id>~weekend); ring it as that part.
-  const resolveRingAlarm = (id: string) => {
+  const resolveRingAlarm = (id: string): WakeAlarm | undefined => {
+    if (id === NAP_ID) return napRef.current ? napRingAlarm(napRef.current) : undefined;
     const base = alarmsRef.current.find((item) => item.id === baseAlarmId(id) && item.enabled);
     return base ? partForId(base, id) ?? base : undefined;
   };
@@ -638,6 +708,14 @@ export default function WakeWordHome() {
     if (snoozeNotificationRef.current) {
       await Notifications.cancelScheduledNotificationAsync(snoozeNotificationRef.current).catch(() => undefined);
       snoozeNotificationRef.current = null;
+    }
+    if (alarm.id === NAP_ID) {
+      const current = napRef.current;
+      updateNap(null);
+      if (current?.notificationId) await Notifications.cancelScheduledNotificationAsync(current.notificationId).catch(() => undefined);
+      setNativeVoiceActive(false);
+      setRingingAlarm(null);
+      return;
     }
     if (alarm.days.length === 0) {
       await cancelAlarmReminders(alarm).catch(() => undefined);
@@ -978,6 +1056,48 @@ export default function WakeWordHome() {
                 <Ionicons name="alarm-outline" size={30} color={colors.primaryForeground} />
               </Pressable>
             ) : null}
+
+            <View style={[styles.bedtimeCard, styles.napCard, { backgroundColor: colors.card, borderColor: colors.border }]} testID="nap-card">
+              <View style={styles.fieldHeading}>
+                <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
+                  <Feather name="coffee" size={15} color={colors.primary} />
+                </View>
+                <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Nap</Text>
+                {nap ? (
+                  <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>
+                    {(() => {
+                      const left = nap.endsAt - now.getTime();
+                      if (left <= 0) return 'waking you now';
+                      return left < 60000 ? `in ${Math.ceil(left / 1000)} s` : `in ${Math.ceil(left / 60000)} min`;
+                    })()}
+                  </Text>
+                ) : null}
+              </View>
+              {nap ? (
+                <View style={styles.napActive}>
+                  <Text style={[styles.napEnds, { color: colors.foreground }]}>
+                    Wakes you at {formatClock(new Date(nap.endsAt).getHours(), new Date(nap.endsAt).getMinutes())} {new Date(nap.endsAt).getHours() >= 12 ? 'PM' : 'AM'}
+                  </Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Cancel nap" testID="nap-cancel" onPress={() => void cancelNap()}
+                    style={[styles.quickDayButton, styles.napChoice, { backgroundColor: colors.card, borderColor: colors.border, width: undefined }]}>
+                    <Text style={[styles.quickDayText, { color: colors.foreground }]}>Cancel nap</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <>
+                  <View style={[styles.dayQuickActions, styles.napChoices]}>
+                    {NAP_OPTIONS.map((minutes) => (
+                      <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Nap for ${minutes} minutes`} testID={`nap-${minutes}`}
+                        onPress={() => void startNap(minutes)}
+                        style={({ pressed }) => [styles.quickDayButton, styles.napChoice, { backgroundColor: colors.accent, borderColor: colors.primary, opacity: pressed ? 0.75 : 1 }]}>
+                        <Text style={[styles.quickDayText, { color: colors.foreground }]}>{minutes} min</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <Text style={[styles.fieldHelp, { color: colors.mutedForeground }]}>One tap starts it. Rings like an alarm, with hold to stop.</Text>
+                </>
+              )}
+            </View>
 
             {alarms.length > 0 ? alarmsSection : null}
 
@@ -1537,6 +1657,11 @@ const styles = StyleSheet.create({
   timeShortcut: { minWidth: 82, minHeight: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   timeShortcutText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
   formSection: { marginBottom: 22 },
+  napCard: { marginTop: 14, marginBottom: 8 },
+  napActive: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  napChoices: { flexWrap: 'wrap', rowGap: 8 },
+  napChoice: { width: '31.5%', alignItems: 'center', borderWidth: 1, paddingVertical: 9 },
+  napEnds: { fontFamily: 'Inter_600SemiBold', fontSize: 15, flexShrink: 1 },
   optionWidget: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 16, padding: 13, minHeight: 68 },
   widgetIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   widgetTitle: { fontSize: 14, fontWeight: '700' },

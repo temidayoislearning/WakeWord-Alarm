@@ -57,7 +57,8 @@ private func scheduleWakeWordSnooze(alarmID: String, phrase: String, minutes: In
   let manager = AlarmManager.shared
   // The lock-screen Snooze button runs without the app, so the length saved with the alarm is used.
   let stored = UserDefaults.standard.integer(forKey: "wakeword.snoozeMinutes.\(alarmID)")
-  let snoozeMinutes = min(max(minutes ?? (stored > 0 ? stored : 5), 1), 60)
+  // Up to 180 so a 90-minute nap (scheduled through this same path) fits.
+  let snoozeMinutes = min(max(minutes ?? (stored > 0 ? stored : 5), 1), 180)
   let sourceID = wakeWordAlarmID(alarmID)
   if try manager.alarms.contains(where: { $0.id == sourceID }) {
     // The app may already have stopped the ringing system alarm.
@@ -216,6 +217,12 @@ public final class WakeWordAlarmsModule: Module {
 
     AsyncFunction("cancelAlarm") { (alarmID: String) async throws in
       guard #available(iOS 26.1, *) else { return }
+      // Switching an alarm off (or cancelling a nap) must also cancel a pending snooze.
+      if let snoozeRaw = UserDefaults.standard.string(forKey: "wakeword.snooze.\(alarmID)"),
+         let snoozeID = UUID(uuidString: snoozeRaw),
+         try AlarmManager.shared.alarms.contains(where: { $0.id == snoozeID }) {
+        try? AlarmManager.shared.cancel(id: snoozeID)
+      }
       guard let raw = UserDefaults.standard.string(forKey: Self.storageKey(for: alarmID)), let id = UUID(uuidString: raw) else { return }
       if try AlarmManager.shared.alarms.contains(where: { $0.id == id }) {
         try AlarmManager.shared.cancel(id: id)

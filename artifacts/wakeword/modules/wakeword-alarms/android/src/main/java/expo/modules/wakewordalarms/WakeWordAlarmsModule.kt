@@ -201,7 +201,7 @@ class WakeWordAlarmsModule : Module() {
       val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) return@AsyncFunction false
       // Snooze length is chosen per alarm (5, 10 or 15 min); older callers send none and get 5.
-      val snoozeMinutes = (minutes ?: 5).coerceIn(1, 60)
+      val snoozeMinutes = (minutes ?: 5).coerceIn(1, 180) // up to 180 so a 90-minute nap fits
       scheduleSnoozeAt(context, id, phrase, System.currentTimeMillis() + snoozeMinutes * 60 * 1000L)
       true
     }

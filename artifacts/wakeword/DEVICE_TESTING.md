@@ -76,6 +76,9 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T29 | Night clock stays on, dim | Tap the moon button: black screen, dim red time and next alarm; the screen stays on for 15+ min and is clearly darker than normal in a dark room. Tap cycles Dim / Dimmer / Brighter | ⬜ | |
 | T30 | Alarm takes over from the night clock | Leave the night clock open until an alarm rings: the ring screen appears at normal brightness; after Stop you're back on the main screen, not the clock | ⬜ | |
 | T31 | Night clock closes cleanly | Close with ✕ or Back: normal brightness returns and the screen times out as usual again | ⬜ | |
+| T32 | Nap rings on a locked phone | Tap Nap 10 min, lock the phone: it rings at the shown time with the ring screen and hold to stop | ⬜ | |
+| T33 | Nap cancel and snooze | Start a nap and tap Cancel nap: nothing rings. Start another, Snooze it once: it rings again 5 min later, Stop clears the card | ⬜ | |
+| T34 | Nap survives a reboot | Start a 20-min nap, restart the phone and unlock it: the nap still rings on time | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)
