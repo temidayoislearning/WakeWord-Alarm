@@ -79,6 +79,9 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T32 | Nap rings on a locked phone | Tap Nap 10 min, lock the phone: it rings at the shown time with the ring screen and hold to stop | ⬜ | |
 | T33 | Nap cancel and snooze | Start a nap and tap Cancel nap: nothing rings. Start another, Snooze it once: it rings again 5 min later, Stop clears the card | ⬜ | |
 | T34 | Nap survives a reboot | Start a 20-min nap, restart the phone and unlock it: the nap still rings on time | ⬜ | |
+| T35 | Wind-down keeps playing when locked | Play Rain with a 15 min timer, lock the phone and wait 10 min: still playing (Android shows a media notification) | ⬜ | |
+| T36 | Wind-down fades and stops on time | At the end of the timer it fades out over about a minute and stops, without the app open | ⬜ | |
+| T37 | Alarm wins over wind-down | Start sounds, then let a nap or alarm ring: the sound stops and the alarm is heard; after Stop the sound doesn't resume | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

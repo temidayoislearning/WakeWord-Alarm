@@ -34,6 +34,7 @@ import { VoiceModeId, getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes'
 import { SLEEP_IN_OPTIONS, baseAlarmId, formatSleepIn, hasWeekend, partForId, schedulingParts } from '@/lib/sleepIn';
 import { GLOW_OPTIONS } from '@/lib/sunriseGlow';
 import { NightClock } from '@/components/NightClock';
+import { WindDownCard } from '@/components/WindDownCard';
 import { loadNap, NAP_ID, NAP_OPTIONS, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
@@ -1098,6 +1099,8 @@ export default function WakeWordHome() {
                 </>
               )}
             </View>
+
+            <WindDownCard alarmRinging={isRinging} />
 
             {alarms.length > 0 ? alarmsSection : null}
 
