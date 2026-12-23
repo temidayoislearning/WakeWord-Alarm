@@ -48,6 +48,7 @@ type WakeWordAlarmsNative = {
   getDismissedOneTimeAlarms?(): Promise<string[]>;
   acknowledgeDismissedOneTimeAlarms?(ids: string[]): Promise<void>;
   setRingOverLockScreen?(on: boolean): Promise<void>;
+  setNightScreen?(on: boolean, brightness: number | null): Promise<void>;
 };
 
 let nativeModule: WakeWordAlarmsNative | null | undefined;
@@ -115,6 +116,12 @@ export async function acknowledgeDismissedOneTimeAlarms(ids: string[]) {
 export async function setRingOverLockScreen(on: boolean): Promise<void> {
   const module = getNativeModule();
   if (module?.setRingOverLockScreen) await module.setRingOverLockScreen(on);
+}
+
+/** Night clock: keep the screen awake and, on Android, dim this window (0.01–1; null = normal). */
+export async function setNightScreen(on: boolean, brightness: number | null = null): Promise<void> {
+  const module = getNativeModule();
+  if (module?.setNightScreen) await module.setNightScreen(on, brightness);
 }
 
 export async function startNativeAlarmAudio(alarm: NativeAlarmInput): Promise<boolean> {

@@ -175,6 +175,21 @@ class WakeWordAlarmsModule : Module() {
       activity.runOnUiThread { applyRingOverLockScreen(activity, on) }
     }
 
+    // Night clock: keep the screen on and dim this window only. The phone's own brightness
+    // setting is untouched, and leaving the window restores it automatically.
+    AsyncFunction("setNightScreen") { on: Boolean, brightness: Double? ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction
+      activity.runOnUiThread {
+        val window = activity.window
+        if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply {
+          screenBrightness = if (on && brightness != null) brightness.toFloat().coerceIn(0.01f, 1f)
+            else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+      }
+    }
+
     AsyncFunction("cancelAlarm") { id: String ->
       val context = appContext.reactContext ?: return@AsyncFunction
       cancelStored(context, id)

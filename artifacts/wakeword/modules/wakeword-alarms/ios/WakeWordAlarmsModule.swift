@@ -208,6 +208,12 @@ public final class WakeWordAlarmsModule: Module {
       }
     }
 
+    // Night clock: keep the screen awake while it is open. Brightness is Android only; on iOS
+    // screen brightness is phone-wide and would stay changed if the app were closed.
+    AsyncFunction("setNightScreen") { (on: Bool, _: Double?) in
+      UIApplication.shared.isIdleTimerDisabled = on
+    }.runOnQueue(.main)
+
     AsyncFunction("cancelAlarm") { (alarmID: String) async throws in
       guard #available(iOS 26.1, *) else { return }
       guard let raw = UserDefaults.standard.string(forKey: Self.storageKey(for: alarmID)), let id = UUID(uuidString: raw) else { return }

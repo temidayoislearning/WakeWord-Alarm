@@ -73,6 +73,9 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T26 | Tap closes only the glow | Tap the glow: it closes and the screen can turn off, and the alarm still rings on time | ⬜ | |
 | T27 | Glow off / deleted alarm | Switch the glow to Off (or delete the alarm): no glow appears before it | ⬜ | |
 | T28 | Lock screen is back after the alarm | After Stop (and after Snooze), press power and power again: the normal lock screen shows, not WakeWord. Opening WakeWord from a locked phone without an alarm still asks to unlock | ⬜ | |
+| T29 | Night clock stays on, dim | Tap the moon button: black screen, dim red time and next alarm; the screen stays on for 15+ min and is clearly darker than normal in a dark room. Tap cycles Dim / Dimmer / Brighter | ⬜ | |
+| T30 | Alarm takes over from the night clock | Leave the night clock open until an alarm rings: the ring screen appears at normal brightness; after Stop you're back on the main screen, not the clock | ⬜ | |
+| T31 | Night clock closes cleanly | Close with ✕ or Back: normal brightness returns and the screen times out as usual again | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

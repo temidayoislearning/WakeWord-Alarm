@@ -20,6 +20,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -32,6 +33,7 @@ import { HoldToStopButton } from '@/components/HoldToStopButton';
 import { VoiceModeId, getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes';
 import { SLEEP_IN_OPTIONS, baseAlarmId, formatSleepIn, hasWeekend, partForId, schedulingParts } from '@/lib/sleepIn';
 import { GLOW_OPTIONS } from '@/lib/sunriseGlow';
+import { NightClock } from '@/components/NightClock';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
 import { acknowledgeDismissedOneTimeAlarms, getDismissedOneTimeAlarms, openNativeAlarmSettings, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
@@ -193,6 +195,8 @@ export default function WakeWordHome() {
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [now, setNow] = useState(new Date());
+  const [nightClockOpen, setNightClockOpen] = useState(false);
+  const { width: windowWidth } = useWindowDimensions();
 
   const [hour12, setHour12] = useState(7);
   const [minute, setMinute] = useState(0);
@@ -222,6 +226,10 @@ export default function WakeWordHome() {
     if (Platform.OS !== 'android' || isRinging === overLockRequestedRef.current) return;
     overLockRequestedRef.current = isRinging;
     void setRingOverLockScreen(isRinging).catch(() => undefined);
+  }, [isRinging]);
+  // An alarm ringing ends the night: close the night clock so it doesn't come back after Stop.
+  useEffect(() => {
+    if (isRinging) setNightClockOpen(false);
   }, [isRinging]);
   const [nativeVoiceActive, setNativeVoiceActive] = useState(false);
   const startingAlarmRef = useRef<string | null>(null);
@@ -902,10 +910,19 @@ export default function WakeWordHome() {
                 <Ionicons name="volume-high" size={17} color={colors.primaryForeground} />
               </View>
               <Text style={[styles.brandName, { color: colors.foreground }]}>wakeword</Text>
+              {/* The tagline gives way on narrow phones so both header buttons fit. */}
               <View style={styles.brandTag}>
-                <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
-                <Text style={[styles.brandTagText, { color: colors.mutedForeground }]}>YOUR MORNING, YOURS</Text>
+                {windowWidth >= 400 ? (
+                  <>
+                    <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
+                    <Text style={[styles.brandTagText, { color: colors.mutedForeground }]} numberOfLines={1}>YOUR MORNING, YOURS</Text>
+                  </>
+                ) : null}
               </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Night clock" testID="night-clock-button"
+                onPress={() => setNightClockOpen(true)} style={[styles.themeButton, { backgroundColor: colors.accent }]}>
+                <Feather name="moon" size={16} color={colors.primary} />
+              </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="Colour theme" accessibilityState={{ expanded: themeOpen }} testID="theme-button"
                 onPress={() => setThemeOpen(!themeOpen)} style={[styles.themeButton, { backgroundColor: colors.accent }]}>
                 <Feather name="droplet" size={16} color={colors.primary} />
@@ -1374,6 +1391,15 @@ export default function WakeWordHome() {
         )}
       </SafeAreaView>
 
+      {nightClockOpen && !ringingAlarm ? (
+        <NightClock
+          nextAlarmLabel={nextAlarm
+            ? `Alarm ${formatClock(nextAlarm.part.hour, nextAlarm.part.minute)} ${nextAlarm.part.hour >= 12 ? 'PM' : 'AM'} · ${formatCountdown(nextAlarm.minutes)}`
+            : null}
+          onClose={() => setNightClockOpen(false)}
+        />
+      ) : null}
+
       {ringingAlarm ? (
         <View style={[styles.ringingScreen, { backgroundColor: colors.ringBackground, paddingTop: headerTop + 20, paddingBottom: footerInset + 20 }]}>
           <LinearGradient
@@ -1487,7 +1513,7 @@ const styles = StyleSheet.create({
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 30 },
   brandMark: { width: 29, height: 29, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   brandName: { fontFamily: 'Inter_700Bold', fontSize: 16, letterSpacing: -0.5 },
-  brandTag: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: 'auto' },
+  brandTag: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: 'auto', flexShrink: 1 },
   liveDot: { width: 6, height: 6, borderRadius: 3 },
   brandTagText: { fontFamily: 'Inter_600SemiBold', fontSize: 9, letterSpacing: 0.8 },
   intro: { marginBottom: 22 },
