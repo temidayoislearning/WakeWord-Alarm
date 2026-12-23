@@ -812,6 +812,54 @@ export default function WakeWordHome() {
     .filter((item): item is { alarm: WakeAlarm; part: WakeAlarm; minutes: number } => item.minutes !== null)
     .sort((first, second) => first.minutes - second.minutes)[0];
 
+  const tonightCards = (
+          <>
+            <View style={[styles.bedtimeCard, styles.napCard, { backgroundColor: colors.card, borderColor: colors.border }]} testID="nap-card">
+              <View style={styles.fieldHeading}>
+                <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
+                  <Feather name="coffee" size={15} color={colors.primary} />
+                </View>
+                <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Nap</Text>
+                {nap ? (
+                  <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>
+                    {(() => {
+                      const left = nap.endsAt - now.getTime();
+                      if (left <= 0) return 'waking you now';
+                      return left < 60000 ? `in ${Math.ceil(left / 1000)} s` : `in ${Math.ceil(left / 60000)} min`;
+                    })()}
+                  </Text>
+                ) : null}
+              </View>
+              {nap ? (
+                <View style={styles.napActive}>
+                  <Text style={[styles.napEnds, { color: colors.foreground }]}>
+                    Wakes you at {formatClock(new Date(nap.endsAt).getHours(), new Date(nap.endsAt).getMinutes())} {new Date(nap.endsAt).getHours() >= 12 ? 'PM' : 'AM'}
+                  </Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Cancel nap" testID="nap-cancel" onPress={() => void cancelNap()}
+                    style={[styles.quickDayButton, styles.napChoice, { backgroundColor: colors.card, borderColor: colors.border, width: undefined }]}>
+                    <Text style={[styles.quickDayText, { color: colors.foreground }]}>Cancel nap</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <>
+                  <View style={[styles.dayQuickActions, styles.napChoices]}>
+                    {NAP_OPTIONS.map((minutes) => (
+                      <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Nap for ${minutes} minutes`} testID={`nap-${minutes}`}
+                        onPress={() => void startNap(minutes)}
+                        style={({ pressed }) => [styles.quickDayButton, styles.napChoice, { backgroundColor: colors.accent, borderColor: colors.primary, opacity: pressed ? 0.75 : 1 }]}>
+                        <Text style={[styles.quickDayText, { color: colors.foreground }]}>{minutes} min</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <Text style={[styles.fieldHelp, { color: colors.mutedForeground }]}>One tap starts it. Rings like an alarm, with hold to stop.</Text>
+                </>
+              )}
+            </View>
+
+            <WindDownCard alarmRinging={isRinging} />
+          </>
+  );
+
   const alarmsSection = (
           <>
             <View style={styles.alarmsHeading}>
@@ -1058,51 +1106,8 @@ export default function WakeWordHome() {
               </Pressable>
             ) : null}
 
-            <View style={[styles.bedtimeCard, styles.napCard, { backgroundColor: colors.card, borderColor: colors.border }]} testID="nap-card">
-              <View style={styles.fieldHeading}>
-                <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
-                  <Feather name="coffee" size={15} color={colors.primary} />
-                </View>
-                <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Nap</Text>
-                {nap ? (
-                  <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>
-                    {(() => {
-                      const left = nap.endsAt - now.getTime();
-                      if (left <= 0) return 'waking you now';
-                      return left < 60000 ? `in ${Math.ceil(left / 1000)} s` : `in ${Math.ceil(left / 60000)} min`;
-                    })()}
-                  </Text>
-                ) : null}
-              </View>
-              {nap ? (
-                <View style={styles.napActive}>
-                  <Text style={[styles.napEnds, { color: colors.foreground }]}>
-                    Wakes you at {formatClock(new Date(nap.endsAt).getHours(), new Date(nap.endsAt).getMinutes())} {new Date(nap.endsAt).getHours() >= 12 ? 'PM' : 'AM'}
-                  </Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Cancel nap" testID="nap-cancel" onPress={() => void cancelNap()}
-                    style={[styles.quickDayButton, styles.napChoice, { backgroundColor: colors.card, borderColor: colors.border, width: undefined }]}>
-                    <Text style={[styles.quickDayText, { color: colors.foreground }]}>Cancel nap</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <>
-                  <View style={[styles.dayQuickActions, styles.napChoices]}>
-                    {NAP_OPTIONS.map((minutes) => (
-                      <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Nap for ${minutes} minutes`} testID={`nap-${minutes}`}
-                        onPress={() => void startNap(minutes)}
-                        style={({ pressed }) => [styles.quickDayButton, styles.napChoice, { backgroundColor: colors.accent, borderColor: colors.primary, opacity: pressed ? 0.75 : 1 }]}>
-                        <Text style={[styles.quickDayText, { color: colors.foreground }]}>{minutes} min</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                  <Text style={[styles.fieldHelp, { color: colors.mutedForeground }]}>One tap starts it. Rings like an alarm, with hold to stop.</Text>
-                </>
-              )}
-            </View>
-
-            <WindDownCard alarmRinging={isRinging} />
-
             {alarms.length > 0 ? alarmsSection : null}
+            {alarms.length > 0 ? tonightCards : null}
 
             <View onLayout={(event) => { formYRef.current = event.nativeEvent.layout.y; }}>
             {alarms.length > 0 ? (
@@ -1506,6 +1511,7 @@ export default function WakeWordHome() {
             </View>
 
             {alarms.length === 0 ? alarmsSection : null}
+            {alarms.length === 0 ? tonightCards : null}
             <View style={styles.footer}>
               <Feather name="shield" size={13} color={colors.mutedForeground} />
               <Text style={[styles.footerText, { color: colors.mutedForeground }]}>Online voices may send phrases to your speech provider.</Text>
