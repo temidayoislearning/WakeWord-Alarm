@@ -71,18 +71,13 @@ def tap(spot):
     time.sleep(0.8)
 
 
-def scroll_to_top():
-    for _ in range(8):
-        shell(f'input swipe {WIDTH // 2} {int(HEIGHT * .3)} {WIDTH // 2} {int(HEIGHT * .85)} 120')
-    time.sleep(1.5)
-
-
-def scroll_to(id=None, text=None, swipes=30):
+def scroll_to(id=None, text=None, swipes=12):
+    """Centre of an element, scrolling down to it if needed."""
     for _ in range(swipes):
         spot = find(screen(), id, text)
         if spot:
             return spot
-        shell(f'input swipe {WIDTH // 2} {int(HEIGHT * .8)} {WIDTH // 2} {int(HEIGHT * .4)} 600')
+        shell(f'input swipe {WIDTH // 2} {int(HEIGHT * .75)} {WIDTH // 2} {int(HEIGHT * .55)} 500')
         time.sleep(0.5)
     raise RuntimeError(f'Could not find {id or text!r} by scrolling')
 
@@ -188,6 +183,7 @@ def prepare():
     time.sleep(2)
     if 'ranchu' not in shell('getprop ro.hardware') and 'goldfish' not in shell('getprop ro.hardware'):
         sys.exit('This is not an emulator. Refusing to clear data or set a PIN.')
+    shell('cmd uimode night no')  # the dark theme uses the Stop colour outside the ring screen too
     for setting in ('global auto_time 0', 'global auto_time_zone 0', 'system screen_off_timeout 1800000'):
         shell(f'settings put {setting}')
     shell(f'pm clear {PACKAGE}')
@@ -212,35 +208,48 @@ def open_app():
 def start_app(at):
     set_clock(at)
     open_app()
-    if not wait_for(lambda: find(screen(), text='SET YOUR ALARM'), 90):
+    if not wait_for(lambda: find(screen(), id='new-alarm'), 90):
         raise RuntimeError('The app did not open')
 
 
 def make_alarm(once=False, glow=None, early=None, phrase=None):
     """Create a 7:00 AM alarm in the app itself, weekdays unless `once`."""
     start_app(MONDAY.replace(hour=6, minute=30))
+    tap(scroll_to(id='new-alarm'))
     if phrase:
         tap(scroll_to(id='phrase-input'))
+        shell('input keyevent 123' + ' 67' * 40)  # to the end of the suggested words, then delete them
         shell(f"input text '{phrase.replace(' ', '%s')}'")
         time.sleep(1)
+        photo('keyboard')
         if 'mInputShown=true' in shell('dumpsys input_method'):
             shell('input keyevent 4')
             time.sleep(1)
-    else:
-        tap(scroll_to(text='Good morning! Time to get up'))
     if once:
-        tap(scroll_to(text='Once'))
-    if glow:
-        tap(scroll_to(id=f'glow-{glow}'))
-    if early:
-        tap(scroll_to(id=f'early-{early}'))
+        tap(scroll_to(id='once'))
+    if glow or early:
+        tap(scroll_to(id='more-row'))
+        for row, choice in (('option-gentle', glow and f'glow-{glow}'), ('option-weather', early and f'early-{early}')):
+            if choice:
+                tap(scroll_to(id=row))
+                tap(scroll_to(id=choice))
+        tap(scroll_to(id='page-done'))
+    save_alarm()
+
+
+def save_alarm():
     tap(scroll_to(id='set-alarm'))
     time.sleep(3)
     later = find(screen(), text='Later')
     if later:
-        print('the app warned:', [node.get('text') for node in screen() if node.get('text')][:4])
+        print('the app warned:', [node.get('text') for node in screen() if node.get('text')][-4:])
         tap(later)
     report('alarm is scheduled with Android', armed(), ', '.join(f'{due:%a %H:%M}' for due in armed()))
+
+
+def start_nap():
+    for step in ('tab-sleep', 'sleep-nap', 'nap-10'):
+        tap(scroll_to(id=step))
 
 
 def edit_saved_data(change):
@@ -350,6 +359,47 @@ def snooze_then_stop(first_minute):
 
 # --- Scenarios -----------------------------------------------------------------------------
 
+def opens():
+    """First use: every screen opens, and the time picked on the wheel is the time Android gets."""
+    def shows(name, **what):
+        if not report(name, wait_for(lambda: find(screen(), **what), 12)):
+            photo('missing')
+            diagnose()
+
+    start_app(MONDAY.replace(hour=6, minute=30))
+    shows('home invites a first alarm', id='no-alarms')
+    photo('home-empty')
+    tap(scroll_to(id='new-alarm'))
+    shows('the editor opens', id='wheel-hour')
+    photo('editor')
+    for wheel in ('wheel-hour', 'wheel-minute'):
+        x, y = find(screen(), id=wheel)
+        shell(f'input swipe {x} {y + 45} {x} {y - 45} 250')
+        time.sleep(1.5)
+    photo('wheel')
+    tap(scroll_to(id='voice-row'))
+    tap(scroll_to(id='accent-selector'))
+    shows('the accents open', id='accent-panel')
+    photo('voice')
+    shell('input keyevent 4')
+    time.sleep(1)
+    shows('Back returns to the alarm', id='wheel-hour')
+    save_alarm()
+    shown = next((node.get('text') for node in screen() if re.fullmatch(r'\d+:\d\d [AP]M', node.get('text') or '')), 'no time')
+    due = [f'{when:%I:%M %p}'.lstrip('0') for when in armed()]
+    report('the wheel changed the time, and Android has the time shown', shown != '7:00 AM' and due == [shown], f'{shown} on the card, {due} in Android')
+    photo('home')
+    tap(find(screen(), id='tab-sleep'))
+    shows('Sleep opens', id='sleep-nap')
+    photo('sleep')
+    tap(find(screen(), id='tab-mornings'))
+    shows('Mornings opens', id='stats-empty')
+    shell('input keyevent 4')
+    time.sleep(1)
+    shows('Back leads home', id='new-alarm')
+    report('no error screen', not find(screen(), text='Something went wrong'))
+
+
 def repeating():
     """Weekday alarm, app closed, PIN lock."""
     make_alarm()
@@ -454,7 +504,7 @@ def reopened_later():
 def nap():
     """Nap, snoozed once, with the app open in the background."""
     start_app(MONDAY.replace(hour=13))
-    tap(scroll_to(id='nap-10'))
+    start_nap()
     started = device_time()
     time.sleep(2)
     leave_app(kill=False)
@@ -467,7 +517,7 @@ def nap():
 def nap_closed():
     """Nap with the app closed."""
     start_app(MONDAY.replace(hour=13))
-    tap(scroll_to(id='nap-10'))
+    start_nap()
     started = device_time()
     time.sleep(2)
     leave_app(kill=True)
@@ -521,16 +571,18 @@ def reboot():
 
 
 def app_open():
-    """WakeWord is open on the screen: a test ring, then the real alarm, snoozed and stopped."""
+    """WakeWord is open on an alarm being edited: a test ring, then the real alarm, snoozed and stopped."""
     make_alarm()
-    scroll_to_top()
-    tap(scroll_to(text='Test'))
+    tap(scroll_to(id='next-alarm'))
+    tap(scroll_to(id='test-alarm'))
     spot = expect_ring_screen('Test shows the ring screen')
     if spot:
         hold_to_stop(spot)
     report('the alarm is still set after the test', MONDAY.replace(hour=7) in armed())
+    tap(scroll_to(id='delete-alarm'))
+    report('a question is open', find(screen(), id='confirm-no'))
     ring_at(MONDAY.replace(hour=7))
-    if expect_ring_screen('ring screen shows'):
+    if expect_ring_screen('the ring screen covers the editor and the question'):
         snooze_then_stop(MONDAY.replace(hour=7))
 
 
@@ -618,7 +670,7 @@ def force_stopped():
 
 
 SCENARIOS = {
-    'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
+    'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'reboot': reboot,

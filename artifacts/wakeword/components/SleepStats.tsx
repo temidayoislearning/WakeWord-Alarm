@@ -1,9 +1,12 @@
-import { Feather } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { TextButton } from '@/components/Buttons';
+import { Help } from '@/components/Choices';
+import { ExpandRow, RowGroup } from '@/components/ExpandRow';
 import { useColors } from '@/hooks/useColors';
+import { useScreenInsets } from '@/hooks/useScreenInsets';
 import { clearHistory, computeStats, loadHistory, type History } from '@/lib/sleepLog';
 
 /**
@@ -33,20 +36,17 @@ function compact(minutes: number | null) {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
 }
 
-const dayLabel = (date: Date) => date.toLocaleDateString([], { weekday: 'short' }).slice(0, 2);
+const dayLabel = (date: Date) => date.toLocaleDateString([], { weekday: 'narrow' });
 
-export function SleepStats({ onClose }: { onClose: () => void }) {
+export function SleepStats() {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const insets = useScreenInsets();
+  const [open, setOpen] = useState<string | null>(null);
   const [history, setHistory] = useState<History | null>(null);
   const [windowDays, setWindowDays] = useState<7 | 30>(7);
   const [selected, setSelected] = useState<number | null>(null);
 
   useEffect(() => { void loadHistory().then(setHistory); }, []);
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => { onClose(); return true; });
-    return () => sub.remove();
-  }, [onClose]);
 
   const stats = useMemo(() => (history ? computeStats(history, windowDays) : null), [history, windowDays]);
   const maxUp = Math.max(10, ...(stats?.days.map((day) => day.getUpMinutes ?? 0) ?? [0]));
@@ -62,38 +62,35 @@ export function SleepStats({ onClose }: { onClose: () => void }) {
   };
 
   const tiles = stats ? [
-    { label: 'Usual wake-up', value: clock(stats.usualWake), note: `${stats.mornings} morning${stats.mornings === 1 ? '' : 's'}` },
-    { label: 'Snoozes', value: stats.snoozesPerMorning === null ? '—' : stats.snoozesPerMorning.toFixed(1), note: `per morning · ${stats.noSnoozeMornings} with none` },
-    { label: 'Up in', value: duration(stats.medianGetUpMinutes), note: 'after the first ring (median)' },
-    { label: 'Time in bed', value: duration(stats.averageInBedMinutes), note: stats.inBedNights ? `about, over ${stats.inBedNights} night${stats.inBedNights === 1 ? '' : 's'}` : 'needs night clock or wind-down' },
+    { label: 'Usual wake-up', value: clock(stats.usualWake), note: `over ${stats.mornings} morning${stats.mornings === 1 ? '' : 's'}` },
+    { label: 'Snoozes', value: stats.snoozesPerMorning === null ? '—' : stats.snoozesPerMorning.toFixed(1), note: 'per morning' },
+    { label: 'Up in', value: duration(stats.medianGetUpMinutes), note: 'after the first ring' },
+    { label: 'Time in bed', value: duration(stats.averageInBedMinutes), note: stats.inBedNights ? 'about, per night' : 'use the night clock' },
   ] : [];
+  const empty = stats !== null && stats.mornings === 0 && stats.days.every((day) => day.getUpMinutes === null);
+  const row = (id: string) => ({ testID: `stats-${id}-row`, open: open === id, onPress: () => setOpen(open === id ? null : id) });
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top + 8 }]} testID="sleep-stats">
+    <ScrollView style={styles.fill} contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }, empty && styles.grow]} showsVerticalScrollIndicator={false} testID="sleep-stats">
       <View style={styles.header}>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Back" testID="sleep-stats-close" hitSlop={12} style={styles.back}>
-          <Feather name="arrow-left" size={22} color={colors.foreground} />
-        </Pressable>
-        <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit>Your mornings</Text>
-        <View style={[styles.segment, { backgroundColor: colors.accent }]} accessibilityRole="radiogroup">
-          {([7, 30] as const).map((value) => (
-            <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: windowDays === value }} testID={`stats-${value}`}
-              onPress={() => setWindowDays(value)}
-              style={[styles.segmentItem, windowDays === value && { backgroundColor: colors.card }]}>
-              <Text style={[styles.segmentText, { color: windowDays === value ? colors.foreground : colors.mutedForeground }]}>{value} days</Text>
-            </Pressable>
-          ))}
-        </View>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit>Mornings</Text>
+        {empty ? null : (
+          <View style={[styles.segment, { backgroundColor: colors.accent }]} accessibilityRole="radiogroup">
+            {([7, 30] as const).map((value) => (
+              <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: windowDays === value }} testID={`stats-${value}`} onPress={() => setWindowDays(value)}
+                style={[styles.segmentItem, windowDays === value && { backgroundColor: colors.card }]}>
+                <Text style={[styles.segmentText, { color: windowDays === value ? colors.foreground : colors.accentForeground }]}>{value} days</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 32 }}>
-        {!stats ? null : stats.mornings === 0 && stats.days.every((day) => day.getUpMinutes === null) ? (
-          <View style={[styles.empty, { backgroundColor: colors.card, borderColor: colors.border }]} testID="stats-empty">
-            <Feather name="sunrise" size={28} color={colors.primary} />
+        {!stats ? null : empty ? (
+          <View style={styles.empty} testID="stats-empty">
+            <View style={[styles.emptyMark, { backgroundColor: colors.accent }]}><Ionicons name="sunny" size={44} color={colors.primary} /></View>
             <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No mornings yet</Text>
-            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-              Your stats appear after your first alarm. Stop it from the ring screen and WakeWord notes when you got up and how often you snoozed.
-            </Text>
+            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>After your first alarm, you’ll see when you get up and how often you snooze.</Text>
           </View>
         ) : (
           <>
@@ -108,11 +105,11 @@ export function SleepStats({ onClose }: { onClose: () => void }) {
             </View>
 
             <View style={[styles.chartCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Text style={[styles.chartTitle, { color: colors.foreground }]}>Time to get up, last 14 days</Text>
+              <Text style={[styles.chartTitle, { color: colors.foreground }]}>Minutes to get up</Text>
               <Text style={[styles.chartReadout, { color: colors.mutedForeground }]} testID="stats-readout">
                 {point
                   ? `${point.date.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })}: ${point.getUpMinutes === null ? 'no alarm' : `${duration(point.getUpMinutes)}, ${point.snoozes} snooze${point.snoozes === 1 ? '' : 's'}`}`
-                  : 'Minutes from first ring to Stop. Tap a day for details.'}
+                  : 'Tap a day to see it.'}
               </Text>
               <View style={styles.plot}>
                 <View style={[styles.gridLine, { top: 0, borderColor: colors.border }]} />
@@ -139,8 +136,9 @@ export function SleepStats({ onClose }: { onClose: () => void }) {
               </View>
             </View>
 
-            <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Recent mornings</Text>
-            <View style={[styles.table, { backgroundColor: colors.card, borderColor: colors.border }]} testID="stats-table">
+            <RowGroup>
+              <ExpandRow icon="list" title="Recent mornings" {...row('recent')}>
+            <View testID="stats-table">
               <View style={[styles.row, { borderColor: colors.border }]}>
                 {['Day', 'Up at', 'Snoozes', 'Up in', 'In bed'].map((head) => (
                   <Text key={head} style={[styles.cell, styles.headCell, head === 'Up at' || head === 'In bed' ? styles.wideCell : null, { color: colors.mutedForeground }]}>{head}</Text>
@@ -159,54 +157,49 @@ export function SleepStats({ onClose }: { onClose: () => void }) {
                 );
               })}
             </View>
+              </ExpandRow>
+              <ExpandRow icon="info" title="About these numbers" {...row('about')}>
+                <Help>They come from your alarms, snoozes and stops, and from when you opened the night clock or started wind-down sounds. WakeWord doesn’t measure sleep. This history stays on this phone.</Help>
+                <TextButton label="Clear history" icon="trash-2" onPress={confirmClear} testID="stats-clear" />
+              </ExpandRow>
+            </RowGroup>
           </>
         )}
-
-        <Text style={[styles.note, { color: colors.mutedForeground }]}>
-          Based on when your alarms rang, your snoozes, when you pressed Stop, and when you started the night clock or wind-down sounds. WakeWord doesn’t measure sleep. This history stays on this phone.
-        </Text>
-        <Pressable onPress={confirmClear} accessibilityRole="button" testID="stats-clear" style={styles.clear}>
-          <Text style={[styles.clearText, { color: colors.mutedForeground }]}>Clear history</Text>
-        </Pressable>
-      </ScrollView>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 8 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 6 },
-  back: { padding: 6 },
-  title: { fontFamily: 'Inter_700Bold', fontSize: 19, flex: 1 },
-  segment: { flexDirection: 'row', borderRadius: 10, padding: 3 },
-  segmentItem: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
-  segmentText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-  empty: { borderWidth: 1, borderRadius: 18, padding: 22, alignItems: 'center', gap: 8 },
-  emptyTitle: { fontFamily: 'Inter_700Bold', fontSize: 16 },
-  emptyText: { fontFamily: 'Inter_400Regular', fontSize: 13, textAlign: 'center', lineHeight: 19 },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { width: '48.4%', borderWidth: 1, borderRadius: 16, padding: 14 },
-  tileLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-  tileValue: { fontFamily: 'Inter_700Bold', fontSize: 24, marginTop: 4, fontVariant: ['tabular-nums'] },
-  tileNote: { fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 2 },
-  chartCard: { borderWidth: 1, borderRadius: 18, padding: 16, marginTop: 12 },
-  chartTitle: { fontFamily: 'Inter_700Bold', fontSize: 14 },
-  chartReadout: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 4, marginBottom: 24, minHeight: 16 },
+  fill: { flex: 1 },
+  content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 20, paddingBottom: 24, gap: 14 },
+  grow: { flexGrow: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 },
+  title: { fontFamily: 'Inter_700Bold', fontSize: 30, letterSpacing: -1, flex: 1 },
+  segment: { flexDirection: 'row', borderRadius: 13, padding: 3 },
+  segmentItem: { borderRadius: 11, paddingHorizontal: 12, minHeight: 38, justifyContent: 'center' },
+  segmentText: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 12, paddingBottom: 60 },
+  emptyMark: { width: 104, height: 104, borderRadius: 52, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  emptyTitle: { fontFamily: 'Inter_700Bold', fontSize: 22, letterSpacing: -0.5 },
+  emptyText: { fontFamily: 'Inter_400Regular', fontSize: 16, textAlign: 'center', lineHeight: 23, maxWidth: 320 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
+  tile: { width: '48.4%', borderWidth: 1, borderRadius: 20, padding: 16 },
+  tileLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
+  tileValue: { fontFamily: 'Inter_700Bold', fontSize: 25, marginTop: 4, letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
+  tileNote: { fontFamily: 'Inter_400Regular', fontSize: 13, marginTop: 2 },
+  chartCard: { borderWidth: 1, borderRadius: 20, padding: 16 },
+  chartTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 16 },
+  chartReadout: { fontFamily: 'Inter_400Regular', fontSize: 14, marginTop: 4, marginBottom: 26, minHeight: 18 },
   plot: { position: 'relative', paddingLeft: 0 },
   gridLine: { position: 'absolute', left: 0, right: 0, borderTopWidth: StyleSheet.hairlineWidth },
-  axisLabel: { position: 'absolute', right: 0, fontFamily: 'Inter_400Regular', fontSize: 10 },
+  axisLabel: { position: 'absolute', right: 0, fontFamily: 'Inter_400Regular', fontSize: 13 },
   bars: { flexDirection: 'row', alignItems: 'flex-end' },
   barSlot: { flex: 1, alignItems: 'center', paddingTop: 8 },
   bar: { width: 10, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
   noData: { width: 10, height: 2, borderRadius: 1 },
-  dayLabel: { fontFamily: 'Inter_500Medium', fontSize: 10, marginTop: 6 },
-  sectionTitle: { fontFamily: 'Inter_700Bold', fontSize: 15, marginTop: 20, marginBottom: 8 },
-  table: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
-  row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 10 },
-  cell: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 12, fontVariant: ['tabular-nums'] },
+  dayLabel: { fontFamily: 'Inter_500Medium', fontSize: 13, marginTop: 6 },
+  row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 11 },
+  cell: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13, fontVariant: ['tabular-nums'] },
   wideCell: { flex: 1.35 },
-  headCell: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
-  note: { fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 16, marginTop: 18 },
-  clear: { alignSelf: 'flex-start', paddingVertical: 10 },
-  clearText: { fontFamily: 'Inter_600SemiBold', fontSize: 12, textDecorationLine: 'underline' },
+  headCell: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
 });

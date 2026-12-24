@@ -1,10 +1,11 @@
-import { Feather } from '@expo/vector-icons';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform } from 'react-native';
 
-import { useColors } from '@/hooks/useColors';
+import { BigButton } from '@/components/Buttons';
+import { Chips, Help } from '@/components/Choices';
+import { ExpandRow } from '@/components/ExpandRow';
 import { recordBedtime } from '@/lib/sleepLog';
 import {
   loadWindDownChoice,
@@ -18,6 +19,9 @@ import {
 type Props = {
   /** True while an alarm or nap is ringing: the sounds stop so the alarm is heard. */
   alarmRinging: boolean;
+  open: boolean;
+  onPress: () => void;
+  testID: string;
 };
 
 type Session = { player: AudioPlayer; startedAt: number; endsAt: number };
@@ -26,8 +30,8 @@ function clockLabel(time: number) {
   return new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export function WindDownCard({ alarmRinging }: Props) {
-  const colors = useColors();
+/** The sound belongs to this component, not to the controls inside the row, so it plays on with the row closed. */
+export function WindDownCard({ alarmRinging, open, onPress, testID }: Props) {
   const [sound, setSound] = useState<WindDownSoundId>('rain');
   const [minutes, setMinutes] = useState(30);
   const [playing, setPlaying] = useState<{ endsAt: number } | null>(null);
@@ -105,87 +109,16 @@ export function WindDownCard({ alarmRinging }: Props) {
 
   const remaining = playing ? Math.max(0, playing.endsAt - now) : 0;
 
+  const name = WIND_DOWN_SOUNDS.find((item) => item.id === sound)?.name ?? '';
+
   return (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]} testID="wind-down-card">
-      <View style={styles.heading}>
-        <View style={[styles.icon, { backgroundColor: colors.accent }]}>
-          <Feather name="headphones" size={15} color={colors.primary} />
-        </View>
-        <Text style={[styles.title, { color: colors.foreground }]}>Wind-down sounds</Text>
-        <Text style={[styles.status, { color: colors.mutedForeground }]}>
-          {playing ? `${Math.ceil(remaining / 60000)} min left` : `${minutes} min timer`}
-        </Text>
-      </View>
-
-      <View style={styles.row} accessibilityRole="radiogroup">
-        {WIND_DOWN_SOUNDS.map((item) => {
-          const selected = sound === item.id;
-          return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              accessibilityLabel={item.name}
-              testID={`wind-down-${item.id}`}
-              onPress={() => choose({ sound: item.id })}
-              style={[styles.choice, styles.soundChoice, { backgroundColor: selected ? colors.accent : colors.card, borderColor: selected ? colors.primary : colors.border }]}
-            >
-              <Feather name={item.icon} size={16} color={selected ? colors.primary : colors.mutedForeground} />
-              <Text style={[styles.choiceText, { color: colors.foreground }]}>{item.name}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <View style={styles.row} accessibilityRole="radiogroup">
-        {WIND_DOWN_TIMERS.map((value) => {
-          const selected = minutes === value;
-          return (
-            <Pressable
-              key={value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected }}
-              accessibilityLabel={`Stop after ${value} minutes`}
-              testID={`wind-down-timer-${value}`}
-              onPress={() => choose({ minutes: value })}
-              style={[styles.choice, { backgroundColor: selected ? colors.accent : colors.card, borderColor: selected ? colors.primary : colors.border }]}
-            >
-              <Text style={[styles.choiceText, { color: colors.foreground }]}>{value} min</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={playing ? 'Stop wind-down sound' : 'Play wind-down sound'}
-        testID="wind-down-play"
-        onPress={() => (playing ? stop() : void start(sound, minutes))}
-        style={({ pressed }) => [styles.play, { backgroundColor: playing ? colors.card : colors.primary, borderColor: colors.primary, opacity: pressed ? 0.85 : 1 }]}
-      >
-        <Feather name={playing ? 'square' : 'play'} size={16} color={playing ? colors.primary : colors.primaryForeground} />
-        <Text style={[styles.playText, { color: playing ? colors.primary : colors.primaryForeground }]}>
-          {playing ? `Stop · fades out by ${clockLabel(playing.endsAt)}` : 'Play'}
-        </Text>
-      </Pressable>
-      <Text style={[styles.help, { color: colors.mutedForeground }]}>
-        Plays offline with the screen locked and fades out over the last minute. Your alarms still ring on time.
-      </Text>
-    </View>
+    <ExpandRow icon="headphones" title="Wind-down sounds" detail={playing ? `${name} · ${Math.ceil(remaining / 60000)} min left` : 'Rain, waves or brown noise'} open={open} onPress={onPress} testID={testID}>
+      <Chips value={sound} onChange={(value) => choose({ sound: value })}
+        options={WIND_DOWN_SOUNDS.map((item) => ({ value: item.id, label: item.name, testID: `wind-down-${item.id}` }))} />
+      <Chips label="Stop after" value={minutes} onChange={(value) => choose({ minutes: value })}
+        options={WIND_DOWN_TIMERS.map((value) => ({ value: value as number, label: `${value} min`, spoken: `Stop after ${value} minutes`, testID: `wind-down-timer-${value}` }))} />
+      <BigButton tone={playing ? 'quiet' : 'main'} icon={playing ? 'square' : 'play'} label={playing ? 'Stop' : 'Play'} onPress={() => (playing ? stop() : void start(sound, minutes))} testID="wind-down-play" />
+      <Help>{playing ? `Fades out by ${clockLabel(playing.endsAt)}. You can lock your phone.` : 'Plays with your phone locked, then fades out. Your alarms still ring.'}</Help>
+    </ExpandRow>
   );
 }
-
-const styles = StyleSheet.create({
-  card: { borderWidth: 1, borderRadius: 18, padding: 15, marginTop: 12 },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
-  icon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  title: { fontFamily: 'Inter_600SemiBold', fontSize: 15, flex: 1 },
-  status: { fontFamily: 'Inter_500Medium', fontSize: 12 },
-  row: { flexDirection: 'row', gap: 7, marginBottom: 9 },
-  choice: { flex: 1, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 9, paddingVertical: 8 },
-  soundChoice: { paddingVertical: 10, gap: 4 },
-  choiceText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-  play: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 12, borderWidth: 1, paddingVertical: 12, marginTop: 3 },
-  playText: { fontFamily: 'Inter_700Bold', fontSize: 14 },
-  help: { fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 8, marginLeft: 2 },
-});

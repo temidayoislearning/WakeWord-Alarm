@@ -9,8 +9,10 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 4. PR #4 `feat/layout-themes`: everything since. **The newest code, and where test APKs come from.**
 
 ## Where things are (all under `artifacts/wakeword`)
-- `app/index.tsx`: main screen, alarm form, ring screen, stop and snooze logic.
-- `components/`: `HoldToStopButton`, `VoiceModePicker`, `MyVoiceRecorder`, `NightClock`, `WindDownCard`, `BedtimeRoutineCard`, `SleepStats`, `WeatherOption`.
+- `app/index.tsx`: scheduling, ringing, stop and snooze logic, the ring screen, and which tab or overlay shows.
+- Screens in `components/`: `AlarmsTab` (home), `AlarmEditor` (one alarm: `TimeWheel`, words, days) with its pages `VoiceModePicker` and `MoreOptions`, `SleepTab` (night clock, nap, `WindDownCard`, `BedtimeRoutineCard`, reminder), `SleepStats` (Mornings tab), `NightClock`.
+- Shared pieces in `components/`: `ExpandRow` (one line per feature), `Choices` (chips, switches, help text), `Buttons`, `ConfirmSheet`, `HoldToStopButton`.
+- `lib/alarm.ts`: the alarm type, defaults for a new alarm, and how alarms are described in words.
 - `lib/alarmNotifications.ts`: schedules an alarm and all its hidden parts; falls back to JS notifications when native alarms are unavailable.
 - `lib/`: `sleepIn` (later weekends), `sunriseGlow` (gradual wake), `earlyRing` (rain or snow), `nap`, `weather`, `windDown`, `routine`, `sleepLog` (stats), `bedtimeReminders`, `voiceModes`.
 - `modules/wakeword-alarms/`: local Expo module. Android Kotlin: `WakeWordAlarmsModule.kt` (JS API), `WakeWordAlarmReceiver.kt` (alarm fires, restore after restart), `WakeWordAlarmAudioService.kt` (foreground service that sounds), `Ringing.kt` (what is sounding now), `WakeWordAlarmsPackage.kt` (ring screen over the lock screen), `SunriseGlowActivity.kt`, `SoftSurf.kt`, `WeatherLine.kt`. iOS Swift uses AlarmKit (iOS 26.1+).
@@ -28,9 +30,17 @@ One alarm can be several native alarms, told apart by id: `<id>~weekend`, `<id>~
 - Changing the ring, stop or snooze path? The "Alarm rings and stops" CI checks must pass. Add a scenario for any new way to ring.
 - Ask the user before anything that can't be undone. Uninstalling the app or changing the signing key deletes saved alarms.
 
+## Keeping the layout calm
+The first layout put every feature on one page: 76 things to tap for a single alarm, and the user reported that people found it overwhelming. The rules since then:
+- Home shows alarms and one button to add another. Nothing else goes there.
+- A new feature gets one line: in `MoreOptions` if it belongs to an alarm, in `SleepTab` if it belongs to the evening. Its controls and help text appear when that line is tapped.
+- A new alarm must be ready to save as it opens. Every setting has a working default.
+- Never use a `Modal`, or an `Alert` that could be left open overnight: both cover the ring screen and hide Stop. Use `ConfirmSheet`.
+- `SleepTab` is hidden behind the other tabs, never unmounted, because its wind-down sound must play on.
+
 ## Testing
 - `pnpm install`, `pnpm run typecheck`. A web export with Playwright is good for layout, not for alarms.
-- CI on each PR push: builds the APK, checks that it opens, and runs `ring_check.py` on Android 15 emulators (app closed, PIN lock, snooze, naps, restart, force stop, small screen). The iOS compile is often cancelled because GitHub has no free Mac; that is not a code failure.
+- CI on each PR push: builds the APK and runs `ring_check.py` on Android 15 emulators (first use, app closed, PIN lock, snooze, naps, restart, force stop, small screen). It finds things by `testID`, so rename those in both places. The iOS compile is often cancelled because GitHub has no free Mac; that is not a code failure.
 - An emulator can't show that the voice is audible, or how a phone maker's battery saver behaves. Only one background alarm has been heard on a real phone (8 Nov). Report tested and untested separately.
 
 ## Known limits and open risks
