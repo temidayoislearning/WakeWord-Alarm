@@ -102,13 +102,14 @@ jobs:
           if-no-files-found: ignore
 
   rings:
-    name: Alarm rings and stops (${{ matrix.scenario }})
+    name: Alarm rings and stops (${{ matrix.scenario }}, API ${{ matrix.api }})
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        api: [35]
         scenario:
           - repeating
           - one-time
@@ -120,9 +121,14 @@ jobs:
           - nap-closed
           - gradual-wake
           - phone-in-use
+          - app-open
+          - early-ring
           - small-phone
-          - force-stopped
           - reboot
+        include:
+          # Android 15 restores alarms by itself after a force stop. Older versions don't.
+          - scenario: force-stopped
+            api: 33
     env:
       RING_PHOTOS_IN_LOG: "1"
     steps:
@@ -139,7 +145,7 @@ jobs:
       - name: Ring real alarms and stop them
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           arch: x86_64
           disable-animations: true
           script: |

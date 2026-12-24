@@ -27,14 +27,24 @@ export function HoldToStopButton({
   const progress = useRef(new Animated.Value(0)).current;
   const [holding, setHolding] = useState(false);
   const done = useRef(false);
+  const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => () => progress.stopAnimation(), [progress]);
+  useEffect(() => () => {
+    if (retry.current) clearTimeout(retry.current);
+    progress.stopAnimation();
+  }, [progress]);
 
   const complete = () => {
     if (done.current) return;
     done.current = true;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     onComplete();
+    // The ring screen is normally gone by now. If stopping failed, never leave a dead button.
+    retry.current = setTimeout(() => {
+      done.current = false;
+      setHolding(false);
+      progress.setValue(0);
+    }, 3000);
   };
 
   const start = () => {

@@ -12,9 +12,14 @@ Android 15, app closed, phone locked with a PIN unless noted (`scripts/ring_chec
 - Snooze goes quiet, rings again 5 minutes later, and can then be stopped.
 - A nap rings, snoozes and stops, with the app open in the background and with it closed.
 - Gradual wake: the glow appears over the lock, the surf plays, then the alarm takes over.
+- With the phone in use, opening the alarm from its notification works, and Stop or Snooze in
+  the first minute holds.
+- With WakeWord open: a test ring, then the alarm, snoozed and stopped.
 - Opening WakeWord from its icon while an alarm rings shows the ring screen.
 - Reopening WakeWord hours after an alarm doesn't ring it again.
-- The alarm still rings after a restart, and after a force stop once WakeWord is reopened.
+- The extra early ring for rain sounds, and stopping it leaves the normal alarm to ring.
+- The alarm still rings after a restart. After a force stop (Android 13), reopening WakeWord
+  sets it again.
 - On a small phone with large text and the longest phrase, Stop is still on the screen.
 
 So on your phone, look for what an emulator can't show: is the voice loud and clear, does
