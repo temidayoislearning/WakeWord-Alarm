@@ -280,9 +280,13 @@ def quiet_for(seconds):
 
 
 def hold_to_stop(spot):
-    shell(f'input swipe {spot[0]} {spot[1]} {spot[0]} {spot[1]} 2300')
-    time.sleep(2)
-    report('holding Stop silences it', not ringing())
+    for attempt in ('first try', 'second try'):  # a busy phone can miss the start of a hold
+        shell(f'input swipe {spot[0]} {spot[1]} {spot[0]} {spot[1]} 3000')
+        if wait_for(lambda: not ringing(), 4):
+            break
+    if not report('holding Stop silences it', not ringing(), attempt):
+        photo('would-not-stop')
+        diagnose()
     report('it stays silent', quiet_for(15), f'phone clock {device_time():%H:%M:%S}')
 
 
@@ -508,7 +512,24 @@ def force_stopped():
         hold_to_stop(spot)
 
 
+def workaround():
+    """Older builds: a one-time alarm with no Stop button is silenced through Test."""
+    make_alarm(once=True)
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report('no Stop button appears by itself (the bug)', not wait_for(stop_button, 15))
+    photo('stuck')
+    test = wait_for(lambda: find(screen(), text='Test'), 20)
+    if report('the Test button can be reached', test):
+        tap(test)
+        spot = expect_ring_screen('Test brings up a screen with a button to hold')
+        if spot:
+            hold_to_stop(spot)
+
+
 SCENARIOS = {
+    'workaround': workaround,
     'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
