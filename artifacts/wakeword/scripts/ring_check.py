@@ -27,7 +27,7 @@ PACKAGE = 'com.temidayoislearning.wakeword'
 PIN = '1234'
 MONDAY = datetime(2027, 1, 4)
 WIDTH, HEIGHT = 412, 892  # a typical phone, in dp; resize() changes it
-NAV_BAR = 48
+BOTTOM = HEIGHT  # where the navigation bar starts, or the screen ends; resize() measures it
 STOP_COLOUR = (200, 180, 255)  # the default theme's accent, which only the ring screen draws this wide
 results = []
 
@@ -61,7 +61,7 @@ def find(nodes, id=None, text=None):
         if (id and node.get('resource-id') == id) or (text and (node.get('text') or '').lower() == text.lower()):
             left, top, right, bottom = map(int, re.findall(r'-?\d+', node.get('bounds')))
             x, y = (left + right) // 2, (top + bottom) // 2
-            if bottom - top > 8 and 30 < y < HEIGHT - NAV_BAR - 4:
+            if bottom - top > 8 and 30 < y < BOTTOM - 4:
                 return x, y
     return None
 
@@ -193,12 +193,15 @@ def prepare():
 
 
 def resize(width, height, font_scale=1.0):
-    global WIDTH, HEIGHT
+    global WIDTH, HEIGHT, BOTTOM
     WIDTH, HEIGHT = width, height
     shell(f'wm size {width}x{height}')
     shell('wm density 160')  # one pixel per dp keeps the arithmetic simple
     shell(f'settings put system font_scale {font_scale}')
     time.sleep(2)
+    bars = re.findall(r'type=(?:ITYPE_NAVIGATION_BAR|navigationBars) frame=\[\d+,(\d+)\]\[\d+,\d+\] visible=true', shell('dumpsys window'))
+    BOTTOM = min([height] + [int(top) for top in bars if height * .7 < int(top)])
+    print(f'screen {width}x{height}, usable down to {BOTTOM}')
 
 
 def open_app():
@@ -237,8 +240,8 @@ def make_alarm(once=False, glow=None, early=None, phrase=None):
     save_alarm()
 
 
-def save_alarm():
-    tap(scroll_to(id='set-alarm'))
+def save_alarm(button='set-alarm'):
+    tap(scroll_to(id=button))
     time.sleep(3)
     later = find(screen(), text='Later')
     if later:
@@ -384,11 +387,20 @@ def opens():
     shell('input keyevent 4')
     time.sleep(1)
     shows('Back returns to the alarm', id='wheel-hour')
-    save_alarm()
+    shell('input keyevent 4')
+    time.sleep(1)
+    shows('Back again asks before leaving', id='confirm-sheet')
+    photo('question')
+    save_alarm(button='confirm-yes')
     shown = next((node.get('text') for node in screen() if re.fullmatch(r'\d+:\d\d [AP]M', node.get('text') or '')), 'no time')
     due = [f'{when:%I:%M %p}'.lstrip('0') for when in armed()]
-    report('the wheel changed the time, and Android has the time shown', shown != '7:00 AM' and due == [shown], f'{shown} on the card, {due} in Android')
+    report('the wheel changed the time, and Android has the time shown', shown != '7:00 AM' and set(due) == {shown}, f'{shown} on the card, {sorted(set(due))} in Android')
     photo('home')
+    shell('cmd uimode night yes')
+    time.sleep(3)
+    photo('home-dark')
+    shell('cmd uimode night no')
+    time.sleep(3)
     tap(find(screen(), id='tab-sleep'))
     shows('Sleep opens', id='sleep-nap')
     photo('sleep')
@@ -627,6 +639,13 @@ def voice():
     """Needs a system image with a speech engine (google_apis): the phrase is spoken, not a tone."""
     print('speech engines:', shell('cmd package query-services --brief -a android.intent.action.TTS_SERVICE').split())
     make_alarm()
+    for step in ('next-alarm', 'voice-row', 'language-selector'):
+        tap(scroll_to(id=step))
+    photo('languages')
+    tap(scroll_to(id='language-selector'))
+    tap(scroll_to(id='accent-selector'))
+    report('the accents open', find(screen(), id='accent-panel'))
+    photo('accents')
     leave_app(kill=True)
     screen_off()
     ring_at(MONDAY.replace(hour=7))

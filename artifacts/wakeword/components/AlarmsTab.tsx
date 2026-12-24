@@ -101,6 +101,11 @@ function AlarmCard({ alarm, next, early, onEdit, onToggle }: CardProps) {
   // On weekends a sleep-in can make the next ring later than the time on the card.
   const nextTime = next ? clockLabel(next.part.hour, next.part.minute) : time;
   const rings = next ? `Rings ${formatCountdown(next.minutes)}${nextTime === time ? '' : `, at ${nextTime}`}` : null;
+  // Android draws the knob over a thinner track, so it has to stand out from the card too.
+  const on = next ? colors.ringAccent : colors.primary;
+  const switchColours = Platform.OS === 'ios'
+    ? { trackColor: { false: colors.border, true: on } }
+    : { trackColor: { false: `${colors.mutedForeground}55`, true: `${on}77` }, thumbColor: alarm.enabled ? on : colors.isDark ? colors.mutedForeground : colors.card };
   const earlyAt = early ? new Date(early.at) : null;
   const earlyNote = early && earlyAt ? `${early.reason === 'snow' ? 'Snow' : 'Rain'} expected: extra ring at ${clockLabel(earlyAt.getHours(), earlyAt.getMinutes())}` : null;
 
@@ -127,8 +132,7 @@ function AlarmCard({ alarm, next, early, onEdit, onToggle }: CardProps) {
         testID={`toggle-alarm-${alarm.id}`}
         value={alarm.enabled}
         onValueChange={(value) => onToggle(alarm, value)}
-        trackColor={{ false: colors.border, true: next ? colors.ringAccent : colors.primary }}
-        thumbColor={next ? colors.clockFace : colors.card}
+        {...switchColours}
         style={styles.switch}
       />
     </View>

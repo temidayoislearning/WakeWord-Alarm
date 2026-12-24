@@ -22,7 +22,8 @@ export function TabBar({ value, onChange }: { value: Tab; onChange: (tab: Tab) =
         const selected = value === id;
         return (
           <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={label} testID={`tab-${id}`} onPress={() => onChange(id)} style={styles.tab}>
-            <View style={[styles.icon, selected && { backgroundColor: colors.accent }]}>
+            {/* collapsable: otherwise Android only creates this view when it is first selected, and loses its rounded corners. */}
+            <View collapsable={false} style={[styles.icon, { backgroundColor: selected ? colors.accent : 'transparent' }]}>
               <Ionicons name={selected ? icon : `${icon}-outline`} size={22} color={selected ? colors.primary : colors.mutedForeground} />
             </View>
             <Text maxFontSizeMultiplier={1.2} style={[styles.label, { color: selected ? colors.primary : colors.mutedForeground }]}>{label}</Text>
