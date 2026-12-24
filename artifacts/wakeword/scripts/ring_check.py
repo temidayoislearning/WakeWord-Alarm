@@ -617,7 +617,38 @@ def force_stopped():
         hold_to_stop(spot)
 
 
+def version():
+    found = re.search(r'versionCode=(\d+)', shell(f'dumpsys package {PACKAGE}'))
+    return int(found.group(1)) if found else None
+
+
+def update():
+    """Install the new build over an older one that holds a saved alarm, and don't open it."""
+    phrase = 'Saved before the update'
+    before = version()
+    make_alarm(phrase=phrase)
+    leave_app(kill=True)
+    print(adb('install', '-r', 'preview/app-release.apk', timeout=300).strip())
+    after = version()
+    report('the new build installed over the old one', after and before and after > before, f'{before} to {after}')
+    report('the alarm is set again without opening the app', wait_for(lambda: MONDAY.replace(hour=7) in armed(), 30, every=2))
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    report('it is the saved alarm', find(screen(), text=f'\u201c{phrase}\u201d'))
+    photo('updated')
+    if spot:
+        hold_to_stop(spot)
+    shell(f'locksettings clear --old {PIN}')
+    shell('input keyevent 224')
+    shell('wm dismiss-keyguard')
+    open_app()
+    report('the alarm is still in the list', wait_for(lambda: find(screen(), text=f'\u201c{phrase}\u201d'), 40))
+    photo('updated-list')
+
+
 SCENARIOS = {
+    'update': update,
     'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,

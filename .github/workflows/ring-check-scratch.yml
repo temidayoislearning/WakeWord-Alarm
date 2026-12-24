@@ -9,38 +9,18 @@ permissions:
   actions: read
 
 jobs:
-  weather:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - run: node live-weather.js
   ring:
-    name: ${{ matrix.scenario }}-api${{ matrix.api }}
+    name: update-from-${{ matrix.from }}-api${{ matrix.api }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {scenario: repeating, api: 33, image: default}
-          - {scenario: one-time, api: 33, image: default}
-          - {scenario: snooze-repeating, api: 33, image: default}
-          - {scenario: snooze-one-time, api: 33, image: default}
-          - {scenario: opened-late, api: 33, image: default}
-          - {scenario: reopened-later, api: 33, image: default}
-          - {scenario: nap, api: 33, image: default}
-          - {scenario: nap-closed, api: 33, image: default}
-          - {scenario: gradual-wake, api: 33, image: default}
-          - {scenario: phone-in-use, api: 33, image: default}
-          - {scenario: app-open, api: 33, image: default}
-          - {scenario: early-ring, api: 33, image: default}
-          - {scenario: small-phone, api: 33, image: default}
-          - {scenario: reboot, api: 33, image: default}
-          - {scenario: reopened-later, api: 35, image: default}
-          - {scenario: app-open, api: 35, image: default}
-          - {scenario: small-phone, api: 35, image: default}
-          - {scenario: voice, api: 34, image: google_apis}
+          - {from: 126, run: 51189475564, api: 35}
+          - {from: 126, run: 51189475564, api: 33}
+          - {from: 147, run: 51487169327, api: 35}
+          - {from: 147, run: 51487169327, api: 33}
     env:
       RING_PHOTOS_IN_LOG: "1"
     steps:
@@ -48,7 +28,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: WakeWord-Android-preview
-          run-id: 51508184884
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          path: old
+      - uses: actions/download-artifact@v4
+        with:
+          name: WakeWord-Android-preview
+          run-id: 51510557824
           github-token: ${{ github.token }}
           path: preview
       - name: Enable emulator acceleration
@@ -60,8 +46,7 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
-          target: ${{ matrix.image }}
           disable-animations: true
           script: |
-            adb install preview/app-release.apk
-            python3 artifacts/wakeword/scripts/ring_check.py ${{ matrix.scenario }}
+            adb install old/app-release.apk
+            python3 artifacts/wakeword/scripts/ring_check.py update
