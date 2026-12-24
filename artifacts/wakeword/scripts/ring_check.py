@@ -225,14 +225,19 @@ def make_alarm(once=False, glow=None, phrase=None):
     report('alarm is scheduled with Android', armed())
 
 
-def leave_app(kill):
-    """Go home. With `kill`, also swipe the app away, so an alarm has to start it from nothing."""
+def leave_app(kill, swipe_away=True):
+    """Go home. With `kill`, also close the app, so an alarm has to start it from nothing.
+
+    It is closed as if swiped away from Recents, or, without `swipe_away`, as when Android
+    closes it to free memory: then Recents still lists it and can reopen it.
+    """
     shell('input keyevent 3')
     time.sleep(3)
     if kill:
-        for task in re.findall(r'taskId=(\d+): ' + re.escape(PACKAGE), shell('am stack list')):
-            shell(f'am stack remove {task}')
-        time.sleep(1)
+        if swipe_away:
+            for task in re.findall(r'taskId=(\d+): ' + re.escape(PACKAGE), shell('am stack list')):
+                shell(f'am stack remove {task}')
+            time.sleep(1)
         for pid in shell(f'pidof {PACKAGE}').split():
             shell(f'kill -9 {pid}')
         time.sleep(1)
@@ -399,7 +404,7 @@ def reopened_later():
     hold_to_stop(spot)
     shell('wm dismiss-keyguard')
     time.sleep(1)
-    leave_app(kill=True)
+    leave_app(kill=True, swipe_away=False)
     set_clock(MONDAY.replace(hour=14))
     shell('input keyevent 187')
     time.sleep(3)
@@ -512,24 +517,7 @@ def force_stopped():
         hold_to_stop(spot)
 
 
-def workaround():
-    """Older builds: a one-time alarm with no Stop button is silenced through Test."""
-    make_alarm(once=True)
-    leave_app(kill=True)
-    screen_off()
-    ring_at(MONDAY.replace(hour=7))
-    report('no Stop button appears by itself (the bug)', not wait_for(stop_button, 15))
-    photo('stuck')
-    test = wait_for(lambda: find(screen(), text='Test'), 20)
-    if report('the Test button can be reached', test):
-        tap(test)
-        spot = expect_ring_screen('Test brings up a screen with a button to hold')
-        if spot:
-            hold_to_stop(spot)
-
-
 SCENARIOS = {
-    'workaround': workaround,
     'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
