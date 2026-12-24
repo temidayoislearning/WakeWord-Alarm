@@ -25,12 +25,14 @@ import java.util.Locale
 class WakeWordAlarmAudioService : Service() {
   companion object {
     private const val RAMP_START = 0.2f
+    private const val PAUSE_MS = 800L // just inside the quiet end of a natural voice's clip
     @Volatile var currentAlarmId: String? = null
     @Volatile var currentPhrase: String = "Wake up"
   }
 
   private val handler = Handler(Looper.getMainLooper())
   private var tts: TextToSpeech? = null
+  private var weatherTurn: (() -> Unit)? = null
   private var player: MediaPlayer? = null
   private var active = false
   private var phrase = ""
@@ -63,7 +65,9 @@ class WakeWordAlarmAudioService : Service() {
     val uri = intent.getStringExtra("recordingUri")
     val voiceId = intent.getStringExtra("voiceId")
     val voiceLanguage = intent.getStringExtra("voiceLanguage")
-    val sayWeather = intent.getBooleanExtra("sayWeather", false)
+    val naturalVoice = intent.getIntExtra("naturalVoice", -1)
+    // The weather sentence is English, so it is only added to an English voice.
+    val sayWeather = intent.getBooleanExtra("sayWeather", false) && (voiceLanguage.isNullOrBlank() || voiceLanguage.lowercase().startsWith("en"))
     weatherLine = null
     timesSpoken = 0
     rampMs = intent.getIntExtra("rampSeconds", 0).coerceIn(0, 300) * 1000L
@@ -96,13 +100,70 @@ class WakeWordAlarmAudioService : Service() {
     requestAudioFocus()
     if (rampMs > 0) rampHandler.post(rampTick)
     if (!uri.isNullOrBlank() && playRecording(uri)) return START_NOT_STICKY
-    // The weather sentence is English, so it is only added to an English voice.
-    if (sayWeather && (voiceLanguage.isNullOrBlank() || voiceLanguage.lowercase().startsWith("en"))) {
-      val app = applicationContext
-      Thread { runCatching { WeatherLine.fetch(app) }.getOrNull()?.let { weatherLine = it } }.apply { isDaemon = true }.start()
+    val clip = if (naturalVoice >= 0) NaturalVoice.clip(this, phrase, naturalVoice) else null
+    if (clip != null && playRecording(Uri.fromFile(clip).toString())) {
+      if (sayWeather) fetchWeather { sayWeatherBetween(it) }
+      return START_NOT_STICKY
     }
+    if (sayWeather) fetchWeather { weatherLine = it }
     startSpeech(mode, voiceId, voiceLanguage)
     return START_NOT_STICKY
+  }
+
+  /** Calls [then] on the main thread if the weather arrives while this alarm still rings. */
+  private fun fetchWeather(then: (String) -> Unit) {
+    val app = applicationContext
+    val id = currentAlarmId
+    Thread {
+      runCatching { WeatherLine.fetch(app) }.getOrNull()?.let { line -> handler.post { if (active && currentAlarmId == id) then(line) } }
+    }.apply { isDaemon = true }.start()
+  }
+
+  /**
+   * A natural voice can't make new speech while the alarm rings, so the phone's own voice reads the
+   * weather in a pause of the looping clip, then after every fourth repeat. The clip is always
+   * started again, whatever the phone's voice does, so the weather can never silence the alarm.
+   */
+  private fun sayWeatherBetween(weather: String) {
+    tts = TextToSpeech(this) { status ->
+      handler.post {
+        val voice = tts
+        if (!active || voice == null || status != TextToSpeech.SUCCESS) return@post
+        voice.language = Locale.US
+        voice.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        var speaking = false
+        var turns = 0
+        fun carryOn(turn: Int = turns) {
+          if (!speaking || turn != turns) return
+          speaking = false
+          voice.stop()
+          val clip = player ?: return
+          runCatching { clip.seekTo(0); clip.start() }
+          handler.postDelayed({ weatherTurn?.invoke() }, clip.duration * 4L - PAUSE_MS)
+        }
+        voice.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+          override fun onStart(utteranceId: String?) { speechStarted = true }
+          override fun onDone(utteranceId: String?) { handler.post { carryOn() } }
+          @Deprecated("Deprecated in Java")
+          override fun onError(utteranceId: String?) { handler.post { carryOn() } }
+        })
+        weatherTurn = turn@{
+          val clip = player
+          if (!active || clip == null) return@turn
+          speaking = true
+          speechStarted = false
+          val thisTurn = ++turns
+          runCatching { clip.pause() }
+          val volume = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, rampVolume()) }
+          if (voice.speak(weather, TextToSpeech.QUEUE_FLUSH, volume, "wakeword-weather") == TextToSpeech.ERROR) carryOn()
+          handler.postDelayed({ if (!speechStarted) carryOn(thisTurn) }, 2500)
+          handler.postDelayed({ carryOn(thisTurn) }, 20_000)
+        }
+        // Wait for the quiet end of the clip that is playing, so no word is cut off.
+        val clip = player ?: return@post
+        handler.postDelayed({ weatherTurn?.invoke() }, (clip.duration - clip.currentPosition - PAUSE_MS).coerceAtLeast(0L))
+      }
+    }
   }
 
   private fun playRecording(uri: String): Boolean {
@@ -111,6 +172,11 @@ class WakeWordAlarmAudioService : Service() {
         setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         setDataSource(this@WakeWordAlarmAudioService, Uri.parse(uri))
         isLooping = true
+        setOnErrorListener { _, _, _ ->
+          // Playback died part-way. The tone takes over, so the alarm is never silent.
+          handler.post { player?.release(); player = null; playFallback() }
+          true
+        }
         prepare()
         rampVolume().let { setVolume(it, it) }
         start()
@@ -272,6 +338,7 @@ class WakeWordAlarmAudioService : Service() {
     abandonAudioFocus()
     handler.removeCallbacksAndMessages(null)
     rampHandler.removeCallbacksAndMessages(null)
+    weatherTurn = null
     tts?.stop()
     tts?.shutdown()
     tts = null
@@ -286,7 +353,7 @@ class WakeWordAlarmAudioService : Service() {
   }
 }
 
-internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0, sayWeather: Boolean = false) {
+internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0, sayWeather: Boolean = false, naturalVoice: Int = -1) {
   val intent = Intent(context, WakeWordAlarmAudioService::class.java).apply {
     putExtra("alarmId", id)
     putExtra("phrase", phrase)
@@ -296,6 +363,7 @@ internal fun startWakeWordAudio(context: Context, id: String, phrase: String, vo
     putExtra("voiceLanguage", voiceLanguage)
     putExtra("rampSeconds", rampSeconds)
     putExtra("sayWeather", sayWeather)
+    putExtra("naturalVoice", naturalVoice)
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
 }

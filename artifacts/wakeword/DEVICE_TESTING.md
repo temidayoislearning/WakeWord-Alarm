@@ -8,7 +8,9 @@ real phone.
 ## Already checked on an emulator, for every build
 Android 15, app closed, phone locked with a PIN unless noted (`scripts/ring_check.py`):
 - A weekday alarm and a one-time alarm ring on time, and the ring screen appears over the lock.
-- The phrase is really spoken, again and again, by Google's speech engine (Android 14).
+- The natural voice is made on the phone and spoken again and again, with no speech engine and no
+  internet. If its clip is missing, the alarm still sounds.
+- With a phone voice chosen, Google's speech engine speaks the phrase (Android 14).
 - A quick tap doesn't stop the alarm. Holding Stop does, and it stays stopped.
 - Snooze goes quiet, rings again 5 minutes later, and can then be stopped.
 - A nap rings, snoozes and stops, with the app open in the background and with it closed.
@@ -36,8 +38,9 @@ your phone's battery saver let the alarm through overnight, and does an update k
 
 ## Where things are
 - **Alarms** (home): your alarms. Tap one to change, test or delete it. Colours: the droplet.
-- **Inside an alarm:** time, words and days. **Voice** has language, accent, energy and your own
-  voice. **More options** has snooze, wake gently, weather and weekend sleep-in.
+- **Inside an alarm:** time, words and days. **Voice** has the natural voices, your phone's voices
+  (language, accent, energy) and your own recording. **More options** has snooze, wake gently,
+  weather and weekend sleep-in.
 - **Sleep:** night clock, nap, wind-down sounds, bedtime routine and bedtime reminder.
 - **Mornings:** your stats.
 
@@ -62,10 +65,23 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | 14 | Update keeps alarms | Install new build over old: alarms still listed and ring | ⬜ | |
 | 15 | Battery optimization (Samsung/Xiaomi/Oppo) | Overnight alarm with default battery settings | ⬜ | |
 
+### Natural voices (PR #4)
+| # | Test | How | Result | Date / phone / build |
+|---|------|-----|--------|----------------------|
+| N1 | Sounds natural | New alarm, tap Listen: does the voice sound like a person, and say every word? | ⬜ | |
+| N2 | How long it takes | Type new words, tap Listen: note the seconds until it speaks. The phone stays usable | ⬜ | |
+| N3 | Six voices | Voice: tap each one. All sound different and equally loud | ⬜ | |
+| N4 | Rings on a locked phone | Alarm 3 min ahead, close WakeWord, lock the phone: the same voice wakes you, as loud as a phone voice would be | ⬜ | |
+| N5 | Works offline | Airplane mode, new words, set an alarm: it is still the natural voice | ⬜ | |
+| N6 | Your names and shorthand | Words with a name, "6am", "5 km" and an emoji: is it said as you would say it? | ⬜ | |
+| N7 | Another language | Type in a language you speak: is it right? | ⬜ | |
+| N8 | Weather | Weather on: the phone's voice reads it between your words, then the natural voice carries on | ⬜ | |
+| N9 | Old alarms | An alarm from an earlier build still rings in its old voice, until you pick a natural one | ⬜ | |
+
 ### Language picker (PR #3)
 | # | Test | How | Result | Date / phone / build |
 |---|------|-----|--------|----------------------|
-| L1 | Languages listed | Voice > Language: are your phone's languages there? The ones that need internet come last, under their own heading | ⬜ | |
+| L1 | Languages listed | Voice > Phone > Language: are your phone's languages there? The ones that need internet come last, under their own heading | ⬜ | |
 | L2 | Accents follow language | Pick a non-English language: Accent shows only that language | ⬜ | |
 | L3 | No translation note | A non-English language shows "WakeWord doesn't translate…" | ⬜ | |
 | L4 | Preview speaks the language | Type a phrase in that language, tap Listen | ⬜ | |

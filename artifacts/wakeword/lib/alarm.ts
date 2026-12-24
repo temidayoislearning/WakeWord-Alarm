@@ -1,11 +1,16 @@
 import { formatSleepIn, hasWeekend } from '@/lib/sleepIn';
-import type { VoiceModeId } from '@/lib/voiceModes';
+import { DEFAULT_NATURAL_VOICE, NATURAL_VOICES_AVAILABLE, naturalVoiceName, naturalVoiceOf } from '@/lib/naturalVoices';
+import { getVoiceMode, type VoiceModeId } from '@/lib/voiceModes';
 
 export type WakeAlarm = {
   id: string;
   hour: number;
   minute: number;
   phrase: string;
+  /** A natural voice (lib/naturalVoices.ts). Null: the user prefers a phone voice. Missing: saved
+      before natural voices existed, and still rings in its phone voice. */
+  naturalVoice?: number | null;
+  /** The phone voice: used when there is no natural voice, and as the backup when there is. */
   voiceMode: VoiceModeId;
   recordingUri?: string;
   voiceId?: string;
@@ -48,10 +53,18 @@ export const PHRASE_LIMIT = 60;
 export const RAMP_OPTIONS = [0, 30, 60, 120];
 export const SNOOZE_OPTIONS = [5, 10, 15];
 
+/** The natural voice for something new, going by the voice used last. */
+export function nextNaturalVoice(last?: Pick<WakeAlarm, 'naturalVoice' | 'voiceLanguage'>) {
+  if (!NATURAL_VOICES_AVAILABLE) return null;
+  if (last?.naturalVoice !== undefined) return last.naturalVoice;
+  // The last alarm is from before natural voices. If it speaks another language, that was chosen.
+  return !last?.voiceLanguage || last.voiceLanguage.toLowerCase().startsWith('en') ? DEFAULT_NATURAL_VOICE : null;
+}
+
 /** A new alarm is ready to save as it is. It keeps the voice of the alarm made before it. */
-export function newDraft(voice?: Pick<WakeAlarm, 'voiceMode' | 'voiceId' | 'voiceLanguage'>): AlarmDraft {
+export function newDraft(voice?: Pick<WakeAlarm, 'naturalVoice' | 'voiceMode' | 'voiceId' | 'voiceLanguage'>): AlarmDraft {
   return {
-    hour: 7, minute: 0, phrase: PHRASE_IDEAS[0], days: [0, 1, 2, 3, 4],
+    hour: 7, minute: 0, phrase: PHRASE_IDEAS[0], days: [0, 1, 2, 3, 4], naturalVoice: nextNaturalVoice(voice),
     voiceMode: voice?.voiceMode ?? DEFAULT_VOICE, voiceId: voice?.voiceId, voiceLanguage: voice?.voiceLanguage,
     snoozeMinutes: 5, rampSeconds: 0, glowMinutes: 0, glowSound: true, sayWeather: false, earlyMinutes: 0, sleepInMinutes: 0,
   };
@@ -136,6 +149,13 @@ export function formatDays(days: number[]) {
   if (choice === 'weekdays') return 'Weekdays';
   if (sameDays(days, [5, 6])) return 'Weekends';
   return WEEKDAYS.filter(({ day }) => days.includes(day)).map(({ short }) => short).join(', ');
+}
+
+/** Who speaks, for the ring screen: "Calm woman", "Focused voice" or "Your recording". */
+export function speakerOf(alarm: Pick<WakeAlarm, 'phrase' | 'naturalVoice' | 'recordingUri' | 'voiceMode'>) {
+  if (alarm.recordingUri) return 'Your recording';
+  const natural = naturalVoiceOf(alarm);
+  return natural === null ? `${getVoiceMode(alarm.voiceMode).label} voice` : naturalVoiceName(natural);
 }
 
 /** The extras someone has switched on, in a few words. Nothing is listed when nothing was changed. */

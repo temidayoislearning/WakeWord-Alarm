@@ -33,7 +33,8 @@ import { NightClock } from '@/components/NightClock';
 import { SleepStats } from '@/components/SleepStats';
 import { SleepTab } from '@/components/SleepTab';
 import { TabBar, type Tab } from '@/components/TabBar';
-import { clockLabel, DEFAULT_VOICE, draftOf, formatClock, formatCountdown, minutesUntil, newDraft, timeGreeting, type AlarmDraft, type WakeAlarm } from '@/lib/alarm';
+import { clockLabel, DEFAULT_VOICE, draftOf, formatClock, formatCountdown, minutesUntil, newDraft, nextNaturalVoice, speakerOf, timeGreeting, type AlarmDraft, type WakeAlarm } from '@/lib/alarm';
+import { prepareNaturalVoice, refreshNaturalVoices } from '@/lib/naturalVoices';
 import { getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes';
 import { baseAlarmId, hasWeekend, partForId, schedulingParts } from '@/lib/sleepIn';
 import { earlyId, isEarlyId, nextRing, refreshEarlyRings, withoutEarly, type EarlyRing } from '@/lib/earlyRing';
@@ -297,7 +298,7 @@ export default function WakeWordHome() {
     const voiceFrom = alarmsRef.current.find((item) => item.enabled) ?? alarmsRef.current[0];
     const end = new Date(current.endsAt);
     return {
-      id: NAP_ID, hour: end.getHours(), minute: end.getMinutes(), phrase: NAP_PHRASE, days: [], enabled: true, notificationIds: [],
+      id: NAP_ID, hour: end.getHours(), minute: end.getMinutes(), phrase: NAP_PHRASE, days: [], enabled: true, notificationIds: [], naturalVoice: nextNaturalVoice(voiceFrom),
       voiceMode: voiceFrom?.voiceMode ?? DEFAULT_VOICE, voiceId: voiceFrom?.voiceId, voiceLanguage: voiceFrom?.voiceLanguage, snoozeMinutes: 5,
     };
   };
@@ -314,6 +315,7 @@ export default function WakeWordHome() {
     napRungRef.current = false;
     updateNap(next);
     const ring = napRingAlarm(next);
+    void prepareNaturalVoice(ring);
     await syncNativeAlarmAudioSettings(ring).catch(() => undefined);
     const scheduled = Platform.OS === 'web' ? false : await snoozeNativeAlarm(NAP_ID, NAP_PHRASE, minutes).catch(() => false);
     if (scheduled || Platform.OS === 'web') return;
@@ -562,6 +564,7 @@ export default function WakeWordHome() {
       } catch {
         // Keep the alarm saved and explain that only in-app timing is available.
       }
+      void prepareNaturalVoice(alarm);
 
       const savedAlarm = { ...alarm, notificationIds: notificationResult.notificationIds };
       const next = previous
@@ -585,9 +588,11 @@ export default function WakeWordHome() {
   };
 
   /** Rings the alarm as it stands in the editor, saved or not. Changes nothing that is saved. */
-  const testRing = (draft: AlarmDraft) => {
+  const testRing = async (draft: AlarmDraft) => {
+    // The first time, a natural voice needs a moment. A test in the backup voice would be misleading.
+    await prepareNaturalVoice(draft);
     if (ringingRef.current) return;
-    startRinging({ ...draft, id: `test-${editing?.alarm?.id ?? 'new'}`, enabled: true, notificationIds: [], isTest: true });
+    startRinging({ ...draft, phrase: draft.phrase.trim(), id: `test-${editing?.alarm?.id ?? 'new'}`, enabled: true, notificationIds: [], isTest: true });
   };
 
   const toggleAlarm = async (alarm: WakeAlarm, enabled: boolean) => {
@@ -734,6 +739,17 @@ export default function WakeWordHome() {
       .then((ok) => setBedtimeBlocked(!ok))
       .catch(() => undefined);
   }, [loaded, bedtimeHours, bedtimeKey]);
+
+  // Natural voices are made ahead of time, never while something rings. This fills in any clip that
+  // is missing, a few seconds after opening so that a ringing alarm shows itself first.
+  const voiceKey = JSON.stringify([...alarms.map((a) => [a.phrase, a.naturalVoice ?? null, a.recordingUri ?? null]), nap ? 'nap' : null]);
+  useEffect(() => {
+    if (!loaded || isRinging) return;
+    const timer = setTimeout(() => {
+      void refreshNaturalVoices([...alarmsRef.current, ...(napRef.current ? [napRingAlarm(napRef.current)] : [])]);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [loaded, isRinging, voiceKey]);
 
   const chooseBedtime = (hours: number | null) => {
     setBedtimeHours(hours);
@@ -906,7 +922,7 @@ export default function WakeWordHome() {
               <View style={styles.speakingLine}>
                 <Ionicons name={ringingAlarm.recordingUri ? 'mic' : 'volume-medium'} size={14} color={colors.ringAccent} />
                 <Text maxFontSizeMultiplier={1.3} style={[styles.speakingText, { color: colors.ringMuted }]}>
-                  {ringingAlarm.recordingUri ? 'Your recording · repeating' : `${getVoiceMode(ringingAlarm.voiceMode).label} voice · repeating`}
+                  {speakerOf(ringingAlarm)} · repeating
                 </Text>
               </View>
             </View>

@@ -139,10 +139,29 @@ def armed():
     return sorted({datetime.fromtimestamp(int(when) // 1000, timezone.utc).replace(tzinfo=None) for when in due})
 
 
-def playing(content):
-    """Whether something of this kind (SPEECH, SONIFICATION) is sounding on the alarm channel now."""
-    return any('USAGE_ALARM' in line and 'state:started' in line and f'CONTENT_TYPE_{content}' in line
+def playing(content, player=''):
+    """Whether something of this kind (SPEECH, SONIFICATION) is sounding on the alarm channel now.
+
+    Natural voices and recordings are played by a MediaPlayer, the phone's own voice by an AudioTrack.
+    """
+    return any('USAGE_ALARM' in line and 'state:started' in line and f'CONTENT_TYPE_{content}' in line and player in line
                for line in shell('dumpsys audio').splitlines() if 'AudioPlaybackConfiguration' in line)
+
+
+def clips():
+    """The natural voice's finished clips."""
+    listed = shell(f'ls /data/data/{PACKAGE}/files/natural-voice/')
+    return [name for name in listed.split() if name.endswith('.wav')]
+
+
+def wait_for_clip():
+    started = time.time()
+    made = wait_for(clips, 120, every=1)
+    said = re.findall(r'made \d+ ms of speech in \d+ ms', adb('logcat', '-d', '-s', 'WakeWordVoice:V'))
+    report('the natural voice is made', made, f"{said[-1] if said else 'no word from the app'}, ready {time.time() - started:.0f} s after saving")
+    if not made:
+        print('\n'.join(adb('logcat', '-d', '-s', 'WakeWordVoice:V', 'AndroidRuntime:E', 'libc:F', 'DEBUG:F', 'sherpa-onnx:V').splitlines()[-30:]))
+    return made
 
 
 def top_activity():
@@ -382,9 +401,12 @@ def opens():
         time.sleep(1.5)
     photo('wheel')
     tap(scroll_to(id='voice-row'))
+    shows('the natural voices are offered', id='natural-6')
+    photo('voice')
+    tap(scroll_to(id='voice-phone'))
     tap(scroll_to(id='accent-selector'))
     shows('the accents open', id='accent-panel')
-    photo('voice')
+    tap(scroll_to(id='voice-natural'))
     shell('input keyevent 4')
     time.sleep(1)
     shows('Back returns to the alarm', id='wheel-hour')
@@ -636,21 +658,87 @@ def early_ring():
         hold_to_stop(spot)
 
 
+def natural_voice():
+    """No speech engine on this phone, so speech can only be the natural voice. It is made once, then played."""
+    make_alarm()
+    if not wait_for_clip():
+        return
+    data = subprocess.run(['adb', 'exec-out', f'cat /data/data/{PACKAGE}/files/natural-voice/{clips()[0]}'], capture_output=True, timeout=60).stdout
+    if os.environ.get('RING_PHOTOS_IN_LOG'):  # to check afterwards that it says the right words
+        text = base64.b64encode(data).decode()
+        for start in range(0, len(text), 3000):
+            print(f'CLIP phrase {text[start:start + 3000]}')
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report('the natural voice is speaking', wait_for(lambda: playing('SPEECH', 'MediaPlayer'), 10))
+    time.sleep(8)
+    report('it keeps repeating', wait_for(lambda: playing('SPEECH', 'MediaPlayer'), 5))
+    report('no fallback tone', not playing('SONIFICATION'))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    photo('natural-voice')
+    if spot:
+        hold_to_stop(spot)
+
+
+def natural_voice_missing():
+    """The clip is gone, and this phone has no speech engine: the alarm must still sound, as a tone."""
+    make_alarm()
+    wait_for_clip()
+    leave_app(kill=True)
+    shell(f'rm -rf /data/data/{PACKAGE}/files/natural-voice')
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report('the alarm tone is sounding', wait_for(lambda: playing('SONIFICATION'), 15))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    if spot:
+        hold_to_stop(spot)
+
+
+def natural_voice_weather():
+    """Needs a speech engine and internet: the phone's voice reads the weather between the natural voice's words."""
+    start_app(MONDAY.replace(hour=6, minute=30))
+    for step in ('new-alarm', 'more-row', 'option-weather', 'weather-toggle', 'weather-query'):
+        tap(scroll_to(id=step))
+    shell('input text London')
+    shell('input keyevent 4')
+    time.sleep(1)
+    tap(scroll_to(id='weather-search'))
+    if not wait_for(lambda: find(screen(), id='weather-result-0'), 20):
+        report('the weather service answers (nothing else can be checked without it)', False)
+        return
+    tap(scroll_to(id='weather-result-0'))
+    tap(scroll_to(id='page-done'))
+    save_alarm()
+    wait_for_clip()
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report('the natural voice is speaking', wait_for(lambda: playing('SPEECH', 'MediaPlayer'), 10, every=0.2))
+    report('the phone reads the weather', wait_for(lambda: playing('SPEECH', 'AudioTrack'), 30, every=0.2))
+    report('then the natural voice carries on', wait_for(lambda: playing('SPEECH', 'MediaPlayer') and not playing('SPEECH', 'AudioTrack'), 30, every=0.2))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    if spot:
+        hold_to_stop(spot)
+
+
 def voice():
-    """Needs a system image with a speech engine (google_apis): the phrase is spoken, not a tone."""
+    """The phone's own voice. Needs a system image with a speech engine: the phrase is spoken, not a tone."""
     print('speech engines:', shell('cmd package query-services --brief -a android.intent.action.TTS_SERVICE').split())
     make_alarm()
-    for step in ('next-alarm', 'voice-row', 'language-selector'):
+    for step in ('next-alarm', 'voice-row', 'voice-phone', 'language-selector'):
         tap(scroll_to(id=step))
     photo('languages')
     tap(scroll_to(id='language-selector'))
     tap(scroll_to(id='accent-selector'))
     report('the accents open', find(screen(), id='accent-panel'))
     photo('accents')
+    tap(scroll_to(id='page-done'))
+    save_alarm()
     leave_app(kill=True)
     screen_off()
     ring_at(MONDAY.replace(hour=7))
-    report('the phrase is being spoken', wait_for(lambda: playing('SPEECH'), 20, every=0.3))
+    report('the phrase is being spoken by the phone', wait_for(lambda: playing('SPEECH', 'AudioTrack'), 20, every=0.3))
     report('it is spoken again', wait_for(lambda: not playing('SPEECH'), 20, every=0.3) and wait_for(lambda: playing('SPEECH'), 20, every=0.3))
     report('no fallback tone', not playing('SONIFICATION'))
     spot = expect_ring_screen('ring screen shows over the PIN lock')
@@ -690,6 +778,7 @@ def force_stopped():
 
 
 SCENARIOS = {
+    'natural-voice': natural_voice, 'natural-voice-missing': natural_voice_missing, 'natural-voice-weather': natural_voice_weather,
     'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,

@@ -2,22 +2,25 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as Speech from 'expo-speech';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { BigButton, TextButton } from '@/components/Buttons';
 import { Chips, Help, Problem } from '@/components/Choices';
 import { ExpandRow, RowGroup } from '@/components/ExpandRow';
 import { MyVoiceRecorder } from '@/components/MyVoiceRecorder';
 import { useColors } from '@/hooks/useColors';
+import { useVoicePreview } from '@/hooks/useVoicePreview';
 import type { AlarmDraft } from '@/lib/alarm';
-import { previewVoice } from '@/lib/previewVoice';
+import { DEFAULT_NATURAL_VOICE, NATURAL_VOICES, NATURAL_VOICES_AVAILABLE, naturalVoiceName, naturalVoiceOf } from '@/lib/naturalVoices';
 import { getVoiceMode, VOICE_MODES } from '@/lib/voiceModes';
 import { DeviceVoice, getAccentVoices } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 type Props = {
   draft: AlarmDraft;
   onChange: (next: Partial<AlarmDraft>) => void;
+  onOpenLicence: () => void;
 };
+type Source = 'natural' | 'phone' | 'own';
 type LanguageChoice = { code: string; name: string; nativeName?: string; offline: number };
 
 function baseLanguage(tag: string | undefined) {
@@ -67,22 +70,92 @@ export function useVoiceSummary(draft: AlarmDraft) {
     return () => { current = false; };
   }, [code]);
   if (draft.recordingUri) return 'Your recording';
+  const natural = naturalVoiceOf(draft);
+  if (natural !== null) return naturalVoiceName(natural);
   const { label } = getVoiceMode(draft.voiceMode);
   return code === 'en' ? label : `${languageName(code, voices)}, ${label.toLowerCase()}`;
 }
 
 const connection = (voice: DeviceVoice) => (voice.requiresNetwork === true ? 'Online' : voice.requiresNetwork === false ? 'Offline' : 'On this phone');
 
-export function VoiceModePicker({ draft, onChange }: Props) {
+/** Who speaks: a natural voice, one of the phone's, or the user. Only the chosen kind shows its options. */
+export function VoiceModePicker({ draft, onChange, onOpenLicence }: Props) {
+  const { listen, preparing, problem } = useVoicePreview();
+  const natural = naturalVoiceOf(draft);
+  const [source, setSource] = useState<Source>(draft.recordingUri ? 'own' : natural !== null ? 'natural' : 'phone');
+  // Trying another kind of voice must not lose a recording or a choice made a moment ago.
+  const [recording, setRecording] = useState(draft.recordingUri);
+  const [naturalVoice, setNaturalVoice] = useState(natural ?? DEFAULT_NATURAL_VOICE);
+
+  const change = (next: Partial<AlarmDraft>) => {
+    onChange(next);
+    void listen({ ...draft, ...next });
+  };
+  const chooseSource = (next: Source) => {
+    setSource(next);
+    if (next === 'natural') onChange({ naturalVoice, recordingUri: undefined });
+    else if (next === 'phone') onChange({ naturalVoice: null, recordingUri: undefined });
+    else if (recording) onChange({ recordingUri: recording });
+  };
+
+  return (
+    <View style={styles.page}>
+      <Chips<Source> value={source} onChange={chooseSource}
+        options={[
+          ...(NATURAL_VOICES_AVAILABLE ? [{ value: 'natural' as const, label: 'Natural', testID: 'voice-natural' }] : []),
+          { value: 'phone', label: 'Phone', spoken: 'One of your phone’s voices', testID: 'voice-phone' },
+          { value: 'own', label: 'My own', spoken: 'Your own recording', testID: 'voice-own' },
+        ]} />
+      {source === 'own' ? null : <BigButton tone="quiet" icon="play" busy={preparing} label={preparing ? 'Making the voice…' : 'Listen'} onPress={() => void listen(draft)} testID="voice-listen" />}
+      {problem && source !== 'own' ? <Problem>{problem}</Problem> : null}
+
+      {source === 'natural' ? (
+        <>
+          <RowGroup>
+            {NATURAL_VOICES.map(({ id, name }) => (
+              <VoiceRow key={id} name={name} selected={natural === id} busy={preparing && natural === id} testID={`natural-${id}`}
+                onPress={() => { setNaturalVoice(id); change({ naturalVoice: id, recordingUri: undefined }); }} />
+            ))}
+          </RowGroup>
+          <Help>They speak 31 languages, so just type in yours. They’re made on your phone: they work offline and your words stay private.</Help>
+          <View>
+            <Help>These voices are computer-made. Please don’t use them to deceive, harass or imitate anyone.</Help>
+            <TextButton label="Voice licence" onPress={onOpenLicence} testID="voice-licence" />
+          </View>
+        </>
+      ) : source === 'phone' ? (
+        <PhoneVoices draft={draft} onChange={onChange} listen={(next) => void listen({ ...draft, ...next })} />
+      ) : (
+        <MyVoiceRecorder value={draft.recordingUri} onChange={(uri) => { setRecording(uri); onChange({ recordingUri: uri }); }} />
+      )}
+      {Platform.OS === 'ios' ? <Help>On iPhone, the alarm itself is Apple’s sound. Your words play once WakeWord is open.</Help> : null}
+    </View>
+  );
+}
+
+function VoiceRow({ name, selected, busy, onPress, testID }: { name: string; selected: boolean; busy: boolean; onPress: () => void; testID: string }) {
   const colors = useColors();
-  const { voiceMode, voiceId, voiceLanguage, recordingUri } = draft;
+  return (
+    <Pressable accessibilityRole="radio" accessibilityState={{ selected, checked: selected, busy }} accessibilityLabel={name} accessibilityHint="Chooses this voice and plays it" testID={testID}
+      onPress={() => { onPress(); void Haptics.selectionAsync().catch(() => undefined); }} style={({ pressed }) => [styles.voiceRow, { opacity: pressed ? 0.6 : 1 }]}>
+      <View style={[styles.play, { backgroundColor: colors.accent }]}>
+        {busy ? <ActivityIndicator size="small" color={colors.primary} /> : <Feather name="play" size={16} color={colors.primary} />}
+      </View>
+      <Text style={[styles.choiceName, styles.choiceCopy, { color: colors.foreground }]}>{name}</Text>
+      {selected ? <Feather name="check-circle" size={20} color={colors.primary} /> : null}
+    </Pressable>
+  );
+}
+
+function PhoneVoices({ draft, onChange, listen }: { draft: AlarmDraft; onChange: (next: Partial<AlarmDraft>) => void; listen: (next: Partial<AlarmDraft>) => void }) {
+  const colors = useColors();
+  const { voiceMode, voiceId, voiceLanguage } = draft;
   const [voices, setVoices] = useState<DeviceVoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<string | null>(null);
   const [languageChoice, setLanguageChoice] = useState<string | null>(null);
   const [activeAccent, setActiveAccent] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
   const [connectionFilter, setConnectionFilter] = useState<'all' | 'offline' | 'online'>('all');
 
   const refresh = useCallback(async () => {
@@ -120,13 +193,6 @@ export function VoiceModePicker({ draft, onChange }: Props) {
   const shownAccent = activeAccent && accents.includes(activeAccent) ? activeAccent : (selected && accents.includes(selected.language) ? selected.language : accents[0]);
   const shownVoices = filteredVoices.filter((voice) => voice.language === shownAccent);
   const voiceName = (voice: DeviceVoice) => `${accentName(voice.language, voices)} ${voices.filter((item) => item.language === voice.language).findIndex((item) => item.id === voice.id) + 1}`;
-
-  const listen = (voice: DeviceVoice | undefined = selected) => void previewVoice(
-    draft.phrase.trim() || (language === 'en' ? 'Good morning. It is time to wake up.' : languageLabel),
-    voiceMode,
-    { id: voice?.id, language: voice?.language ?? (language === 'en' ? undefined : language), requiresNetwork: voice?.requiresNetwork },
-    setProblem,
-  );
 
   const chooseLanguage = (code: string) => {
     setLanguageChoice(code);
@@ -167,10 +233,7 @@ export function VoiceModePicker({ draft, onChange }: Props) {
   );
 
   return (
-    <View style={styles.page}>
-      {recordingUri ? null : <BigButton tone="quiet" icon="play" label="Listen" onPress={() => listen()} testID="voice-listen" />}
-      {problem ? <Problem>{problem}</Problem> : null}
-
+    <>
       <RowGroup>
         <ExpandRow icon="message-circle" title="Language" value={loading ? '…' : languageLabel} {...row('language')}>
           <View>{languages.filter((item) => !needsInternet(item)).map(languageRow)}</View>
@@ -202,7 +265,7 @@ export function VoiceModePicker({ draft, onChange }: Props) {
             ) : null}
             {shownVoices.slice(0, showAll ? undefined : 4).map((voice) => (
               <View key={voice.id} style={styles.choice}>
-                <Pressable accessibilityRole="button" accessibilityLabel={`Listen to ${voiceName(voice)}`} onPress={() => listen(voice)} style={[styles.play, { backgroundColor: colors.accent }]}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Listen to ${voiceName(voice)}`} onPress={() => listen({ voiceId: voice.id, voiceLanguage: voice.language })} style={[styles.play, { backgroundColor: colors.accent }]}>
                   <Feather name="play" size={16} color={colors.primary} />
                 </Pressable>
                 <Pressable accessibilityRole="radio" accessibilityState={{ selected: voiceId === voice.id, checked: voiceId === voice.id }} accessibilityLabel={`Choose ${voiceName(voice)}`}
@@ -231,26 +294,20 @@ export function VoiceModePicker({ draft, onChange }: Props) {
             options={VOICE_MODES.map((mode) => ({ value: mode.id, label: mode.label, spoken: `${mode.label}: ${mode.detail}`, testID: `voice-${mode.id}` }))} />
           <Help>{getVoiceMode(voiceMode).detail}.</Help>
         </ExpandRow>
-
-        <ExpandRow icon="mic" title="Your own voice" value={recordingUri ? 'On' : 'Off'} {...row('recording')}>
-          <MyVoiceRecorder value={recordingUri} onChange={(uri) => onChange({ recordingUri: uri })} />
-        </ExpandRow>
       </RowGroup>
 
-      {language !== 'en' && !recordingUri ? (
+      {language !== 'en' ? (
         <Help>WakeWord doesn’t translate. It says your words exactly as you type them, so write them in {languageLabel}.</Help>
       ) : null}
-      {Platform.OS === 'ios' ? (
-        <Help>On iPhone, the alarm itself is Apple’s sound. Your words play once WakeWord is open.</Help>
-      ) : null}
       <Help>Online voices may send your words to your phone’s speech provider. If one can’t be reached, the alarm plays a tone instead.</Help>
-    </View>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   page: { gap: 16 },
   links: { flexDirection: 'row', justifyContent: 'space-between' },
+  voiceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, paddingHorizontal: 14 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 },
   choiceMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52 },
   choiceCopy: { flex: 1 },

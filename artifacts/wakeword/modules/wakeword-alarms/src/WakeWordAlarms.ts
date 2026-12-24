@@ -17,6 +17,8 @@ export type NativeAlarmInput = {
   glowMinutes?: number;
   glowSound?: boolean;
   sayWeather?: boolean;
+  /** Android: the natural voice whose clip to play, if makeNaturalVoice has made it. */
+  naturalVoice?: number | null;
 };
 
 export type DeviceVoice = {
@@ -57,6 +59,8 @@ type WakeWordAlarmsNative = {
   setRingOverLockScreen?(on: boolean): Promise<void>;
   setWeatherLocation?(latitude: number | null, longitude: number | null): Promise<void>;
   setNightScreen?(on: boolean, brightness: number | null): Promise<void>;
+  makeNaturalVoice?(phrase: string, spoken: string, voice: number): Promise<string | null>;
+  keepNaturalVoices?(wanted: { phrase: string; voice: number }[]): Promise<void>;
 };
 
 let nativeModule: WakeWordAlarmsNative | null | undefined;
@@ -148,6 +152,18 @@ export async function setNightScreen(on: boolean, brightness: number | null = nu
 export async function setWeatherLocation(latitude: number | null, longitude: number | null): Promise<void> {
   const module = getNativeModule();
   if (module?.setWeatherLocation) await module.setWeatherLocation(latitude, longitude);
+}
+
+/** Android: speaks `spoken` into a file, once, and returns where it is. Null if this phone can't. */
+export async function makeNaturalVoice(phrase: string, spoken: string, voice: number): Promise<string | null> {
+  const module = getNativeModule();
+  return module?.makeNaturalVoice ? module.makeNaturalVoice(phrase, spoken, voice) : null;
+}
+
+/** Android: deletes clips that none of these alarms use. */
+export async function keepNaturalVoices(wanted: { phrase: string; voice: number }[]): Promise<void> {
+  const module = getNativeModule();
+  if (module?.keepNaturalVoices) await module.keepNaturalVoices(wanted);
 }
 
 export async function startNativeAlarmAudio(alarm: NativeAlarmInput): Promise<boolean> {

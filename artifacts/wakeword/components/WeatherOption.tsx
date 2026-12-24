@@ -18,10 +18,12 @@ type Props = {
   onCityChange: (city: City) => void;
   /** Set when the alarm can show the weather but not speak it (own recording, other language). */
   silentReason: string | null;
+  /** A natural voice can't be made while the alarm rings, so the phone's own voice reads the weather. */
+  byPhoneVoice: boolean;
 };
 
 /** Today's weather in the wake-up, and an extra early ring for rain or snow, for a city typed once. */
-export function WeatherOption({ enabled, onChange, early, onEarlyChange, city, onCityChange, silentReason }: Props) {
+export function WeatherOption({ enabled, onChange, early, onEarlyChange, city, onCityChange, silentReason, byPhoneVoice }: Props) {
   const colors = useColors();
   const [changing, setChanging] = useState(false);
   const [query, setQuery] = useState('');
@@ -50,6 +52,7 @@ export function WeatherOption({ enabled, onChange, early, onEarlyChange, city, o
     <>
       <CheckRow label="Say today’s weather after my words" checked={enabled} onChange={onChange} testID="weather-toggle" />
       {enabled && !speaks ? <Help>The ring screen shows it. {silentReason ?? 'It’s only spoken on Android.'}</Help> : null}
+      {enabled && speaks && byPhoneVoice ? <Help>Your phone’s own voice reads it, in between your words.</Help> : null}
 
       {Platform.OS !== 'ios' ? (
         <Chips label="Extra early ring for rain or snow" value={early} onChange={onEarlyChange}

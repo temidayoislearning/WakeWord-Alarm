@@ -55,7 +55,7 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
       return
     }
     try {
-      startWakeWordAudio(context, id, phrase, settings?.optString("voiceMode", "focused"), settings?.optString("recordingUri", ""), settings?.optString("voiceId", ""), settings?.optString("voiceLanguage", ""), settings?.optInt("rampSeconds", 0) ?: 0, settings?.optBoolean("sayWeather", false) ?: false)
+      startWakeWordAudio(context, id, phrase, settings?.optString("voiceMode", "focused"), settings?.optString("recordingUri", ""), settings?.optString("voiceId", ""), settings?.optString("voiceLanguage", ""), settings?.optInt("rampSeconds", 0) ?: 0, settings?.optBoolean("sayWeather", false) ?: false, settings?.optInt("naturalVoice", -1) ?: -1)
     } catch (_: Exception) {
       // Keep the alarm notification as a fallback if Android refuses the service.
       Ringing.notificationOnly(context, id, phrase)

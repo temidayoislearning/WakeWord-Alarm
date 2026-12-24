@@ -12,12 +12,14 @@ import { TimeWheel } from '@/components/TimeWheel';
 import { useVoiceSummary, VoiceModePicker } from '@/components/VoiceModePicker';
 import { useColors } from '@/hooks/useColors';
 import { useScreenInsets } from '@/hooks/useScreenInsets';
+import { useVoicePreview } from '@/hooks/useVoicePreview';
 import {
   extrasOf, formatCountdown, minutesUntil, PHRASE_IDEAS, PHRASE_LIMIT, REPEAT_DAYS, repeatChoice, WEEKDAYS,
   type AlarmDraft, type RepeatChoice, type WakeAlarm,
 } from '@/lib/alarm';
-import { isEnglish, previewVoice } from '@/lib/previewVoice';
+import { naturalVoiceOf, prepareNaturalVoice } from '@/lib/naturalVoices';
 import { schedulingParts } from '@/lib/sleepIn';
+import { VOICE_LICENCE } from '@/lib/voiceLicence';
 import type { City } from '@/lib/weather';
 
 type Props = {
@@ -31,12 +33,13 @@ type Props = {
   city: City | null;
   onCityChange: (city: City) => void;
   onSave: (draft: AlarmDraft) => void;
-  onTest: (draft: AlarmDraft) => void;
+  onTest: (draft: AlarmDraft) => Promise<void>;
   onDelete: (alarm: WakeAlarm) => void;
   onClose: () => void;
 };
 
-type Page = 'main' | 'voice' | 'more';
+type Page = 'main' | 'voice' | 'more' | 'licence';
+const PAGE_TITLES = { voice: 'Voice', more: 'More options', licence: 'Voice licence' };
 
 /**
  * One alarm, on its own screen: when, what it says, which days. Voice and extras are a tap away.
@@ -51,7 +54,8 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
   const [pickingDays, setPickingDays] = useState(repeatChoice(initial.days) === 'custom');
   const [asking, setAsking] = useState<'save' | 'delete' | null>(null);
   const [wordsMissing, setWordsMissing] = useState(false);
-  const [voiceProblem, setVoiceProblem] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const { listen, preparing, problem } = useVoicePreview();
   const wordsInput = useRef<TextInput>(null);
   const scroll = useRef<ScrollView>(null);
   const repeatTop = useRef(0);
@@ -72,11 +76,23 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
     then(draft);
   };
   const save = () => withWords(onSave);
+  const test = () => withWords((ready) => {
+    setTesting(true);
+    void onTest(ready).finally(() => setTesting(false));
+  });
+
+  // Speak the words while they are still being edited, so the voice is ready to hear and to save.
+  useEffect(() => {
+    if (naturalVoiceOf(draft) === null) return;
+    const timer = setTimeout(() => void prepareNaturalVoice(draft), 900);
+    return () => clearTimeout(timer);
+  }, [draft.phrase, draft.naturalVoice, draft.recordingUri]);
 
   // Leaving with changes asks first: someone who set a time and went back may think it's saved.
   const back = () => {
     Keyboard.dismiss();
     if (asking) setAsking(null);
+    else if (page === 'licence') setPage('voice');
     else if (page !== 'main') setPage('main');
     else if (changed) setAsking('save');
     else onClose();
@@ -110,12 +126,12 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
       <View style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top }]} testID={`${page}-page`}>
         <View style={styles.header}>
           <IconButton icon="arrow-left" label="Back" onPress={back} testID="page-back" />
-          <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>{page === 'voice' ? 'Voice' : 'More options'}</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>{PAGE_TITLES[page]}</Text>
         </View>
-        <KeyboardAwareScrollViewCompat bottomOffset={24} contentContainerStyle={styles.content} style={styles.scroll} showsVerticalScrollIndicator={false}>
-          {page === 'voice'
-            ? <VoiceModePicker draft={draft} onChange={change} />
-            : <MoreOptions draft={draft} onChange={change} city={city} onCityChange={onCityChange} />}
+        <KeyboardAwareScrollViewCompat key={page} bottomOffset={24} contentContainerStyle={styles.content} style={styles.scroll} showsVerticalScrollIndicator={false}>
+          {page === 'voice' ? <VoiceModePicker draft={draft} onChange={change} onOpenLicence={() => setPage('licence')} />
+            : page === 'more' ? <MoreOptions draft={draft} onChange={change} city={city} onCityChange={onCityChange} />
+            : <Text selectable style={[styles.licence, { color: colors.foreground }]}>{VOICE_LICENCE}</Text>}
         </KeyboardAwareScrollViewCompat>
         <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
           <BigButton label="Done" onPress={back} testID="page-done" />
@@ -155,15 +171,14 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
           {wordsMissing ? <View style={styles.problem}><Problem testID="words-missing">Add a few words for your alarm to say.</Problem></View> : null}
           <View style={styles.wordActions}>
             {draft.recordingUri ? <Help>Your own recording plays instead.</Help> : draft.phrase.trim() ? (
-              <TextButton icon="play" label="Listen" testID="phrase-listen"
-                onPress={() => void previewVoice(draft.phrase.trim(), draft.voiceMode, { id: draft.voiceId, language: isEnglish(draft.voiceLanguage) && !draft.voiceId ? undefined : draft.voiceLanguage }, setVoiceProblem)} />
+              <TextButton icon="play" label={preparing ? 'Making the voice…' : 'Listen'} testID="phrase-listen" onPress={() => void listen(draft)} />
             ) : null}
             {ideaIndex >= 0 || !draft.phrase ? (
               <TextButton icon="refresh-cw" label="Another idea" testID="phrase-idea"
                 onPress={() => { setWordsMissing(false); change({ phrase: PHRASE_IDEAS[(ideaIndex + 1) % PHRASE_IDEAS.length] }); }} />
             ) : null}
           </View>
-          {voiceProblem ? <Problem>{voiceProblem}</Problem> : null}
+          {problem ? <Problem>{problem}</Problem> : null}
         </View>
 
         <View style={styles.section} onLayout={(event) => { repeatTop.current = event.nativeEvent.layout.y; }}>
@@ -199,7 +214,7 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
         <RowGroup>
           <ExpandRow icon="volume-2" title="Voice" value={voice} onPress={() => { Keyboard.dismiss(); setPage('voice'); }} testID="voice-row" />
           <ExpandRow icon="sliders" title="More options" detail={extras ? extras[0].toUpperCase() + extras.slice(1) : 'Snooze, gentle wake, weather'} onPress={() => { Keyboard.dismiss(); setPage('more'); }} testID="more-row" />
-          <ExpandRow icon="bell" title="Test this alarm" detail="Hear it exactly as it will ring" onPress={() => withWords(onTest)} testID="test-alarm" />
+          <ExpandRow icon="bell" title="Test this alarm" detail={testing ? 'Getting the voice ready…' : 'Hear it exactly as it will ring'} onPress={test} testID="test-alarm" />
         </RowGroup>
       </KeyboardAwareScrollViewCompat>
 
@@ -230,6 +245,7 @@ const styles = StyleSheet.create({
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 16 },
   input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 54, fontFamily: 'Inter_500Medium', fontSize: 17, marginTop: 10 },
   problem: { marginTop: 8 },
+  licence: { fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 21 },
   wordActions: { flexDirection: 'row', alignItems: 'center', gap: 18, minHeight: 44, marginTop: 2 },
   section: { gap: 12 },
   days: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },

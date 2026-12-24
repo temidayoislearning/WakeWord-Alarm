@@ -5,6 +5,7 @@ import { CheckRow, Chips, Help } from '@/components/Choices';
 import { ExpandRow, RowGroup } from '@/components/ExpandRow';
 import { WeatherOption } from '@/components/WeatherOption';
 import { clockLabel, RAMP_OPTIONS, rampLabel, SNOOZE_OPTIONS, type AlarmDraft } from '@/lib/alarm';
+import { naturalVoiceOf } from '@/lib/naturalVoices';
 import { isEnglish } from '@/lib/previewVoice';
 import { formatSleepIn, hasWeekend, SLEEP_IN_OPTIONS } from '@/lib/sleepIn';
 import { GLOW_OPTIONS } from '@/lib/sunriseGlow';
@@ -63,6 +64,7 @@ export function MoreOptions({ draft, onChange, city, onCityChange }: Props) {
           silentReason={draft.recordingUri
             ? 'It isn’t spoken when you use your own recording.'
             : isEnglish(draft.voiceLanguage) ? null : 'It’s only spoken with English voices.'}
+          byPhoneVoice={naturalVoiceOf(draft) !== null}
         />
       </ExpandRow>
 

@@ -12,6 +12,7 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 - `app/index.tsx`: scheduling, ringing, stop and snooze logic, the ring screen, and which tab or overlay shows.
 - Screens in `components/`: `AlarmsTab` (home), `AlarmEditor` (one alarm: `TimeWheel`, words, days) with its pages `VoiceModePicker` and `MoreOptions`, `SleepTab` (night clock, nap, `WindDownCard`, `BedtimeRoutineCard`, reminder), `SleepStats` (Mornings tab), `NightClock`.
 - Shared pieces in `components/`: `ExpandRow` (one line per feature), `Choices` (chips, switches, help text), `Buttons`, `ConfirmSheet`, `HoldToStopButton`.
+- Natural voices: `lib/naturalVoices.ts` (the voices, and when clips are made), `lib/speakable.ts` (shorthand to words), `hooks/useVoicePreview.ts` (Listen), `NaturalVoice.kt` (makes clips), `natural-voice.gradle` (downloads engine and model at build time), `NOTICE.md` (licences).
 - `lib/alarm.ts`: the alarm type, defaults for a new alarm, and how alarms are described in words.
 - `lib/alarmNotifications.ts`: schedules an alarm and all its hidden parts; falls back to JS notifications when native alarms are unavailable.
 - `lib/`: `sleepIn` (later weekends), `sunriseGlow` (gradual wake), `earlyRing` (rain or snow), `nap`, `weather`, `windDown`, `routine`, `sleepLog` (stats), `bedtimeReminders`, `voiceModes`.
@@ -20,9 +21,11 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 - `scripts/ring_check.py`: rings real alarms on an emulator. `DEVICE_TESTING.md`: what has and hasn't been tested on a real phone.
 
 ## How the Android alarm works
-`AlarmManager.setAlarmClock` fires the receiver, which starts a foreground service. A recording overrides the selected voice; otherwise Android TTS repeats the phrase. If TTS fails or has not started within 8 seconds, the default alarm tone loops. Alarms are restored after a restart, a clock change, an update, and whenever the app opens (a force stop deletes them).
+`AlarmManager.setAlarmClock` fires the receiver, which starts a foreground service. What sounds, in order: the user's recording; the natural voice's clip; the phone's own voice (TTS), when there is no clip or the user chose it; and the default alarm tone, if TTS fails or has not started within 8 seconds. Alarms are restored after a restart, a clock change, an update, and whenever the app opens (a force stop deletes them).
 
 One alarm can be several native alarms, told apart by id: `<id>~weekend`, `<id>~glow` (silent), `<id>~early` (extra ring for rain or snow). A nap is `wakeword-nap`; a test ring is `test-<id>`.
+
+**Natural voices are never made while an alarm rings**, because that takes seconds and about 200 MB of memory. The clip is made while the alarm is being edited or saved, and filled in a few seconds after the app opens if it is missing. Ringing only plays the file. The weather is therefore read by the phone's own voice, in a pause of the looping clip.
 
 ## Rules that protect the alarm
 - **Stop exists only on the ring screen.** So whenever the phone is sounding, the ring screen must be up with Stop fully visible. The app asks the phone what is sounding (`getRingingAlarm`). Never decide it from the saved alarms (a one-time alarm is already off when the app opens) or from the launch link (Android replays old ones).
@@ -47,14 +50,15 @@ The first layout put every feature on one page: 76 things to tap for a single al
 - APK signing: every CI build uses Expo's public default debug key, so a new build should update an older CI build in place (not yet confirmed on the user's phone). A Play Store release needs its own private key, and switching means one uninstall.
 - Alarms will not ring after a restart until the phone is unlocked once (Android storage encryption).
 - If Android's full-screen permission is off, a locked phone shows only a notification; opening the app then shows the ring screen.
-- Voices come from the phone's TTS engine. Quality and availability vary, and the phrase is never translated. The online-voice disclosure must stay.
+- Phone voices come from the phone's TTS engine. Quality and availability vary, and the phrase is never translated. The online-voice disclosure must stay.
+- Natural voices add about 130 MB to the app. They read letters, not meaning: `speakable.ts` writes out shorthand for them, and 5 steps instead of 10 makes them drop words. Six of the ten voices are offered; some of the others dropped words in testing. Supertone no longer develops the model.
 - Weather comes from Open-Meteo: free for non-commercial use only, and it must be credited in the app.
 - iOS: AlarmKit cannot speak a phrase or play a recording as the alarm sound. Never claim Android-equivalent reliability on iOS. WakeWord does not track sleep; never imply that it does.
 
 ## Next work
 1. Run `DEVICE_TESTING.md` on a real phone and fix what fails.
 2. Merge the PRs in order once the phone tests pass.
-3. Before any public release: a private signing key, Play policy for exact alarms, and a weather plan that allows commercial use.
+3. Before any public release: a private signing key, Play's declarations (full-screen alarms, foreground service), a privacy policy, 12 testers for 14 days if the Play account is a new personal one, a weather plan that allows commercial use, and the voice model in an install-time asset pack (Play limits the base app's size).
 4. Replace the placeholder `replit.md` with real project notes.
 
 ## Working style
