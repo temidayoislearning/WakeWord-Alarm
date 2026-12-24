@@ -1196,9 +1196,9 @@ export default function WakeWordHome() {
                 <Ionicons name="volume-high" size={17} color={colors.primaryForeground} />
               </View>
               <Text style={[styles.brandName, { color: colors.foreground }]}>wakeword</Text>
-              {/* The tagline gives way on narrow phones so both header buttons fit. */}
+              {/* The tagline only shows where it fits beside the three header buttons without being cut. */}
               <View style={styles.brandTag}>
-                {windowWidth >= 400 ? (
+                {windowWidth >= 460 ? (
                   <>
                     <View style={[styles.liveDot, { backgroundColor: colors.success }]} />
                     <Text style={[styles.brandTagText, { color: colors.mutedForeground }]} numberOfLines={1}>YOUR MORNING, YOURS</Text>
