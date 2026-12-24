@@ -8,6 +8,7 @@ real phone.
 ## Already checked on an emulator, for every build
 Android 15, app closed, phone locked with a PIN unless noted (`scripts/ring_check.py`):
 - A weekday alarm and a one-time alarm ring on time, and the ring screen appears over the lock.
+- The phrase is really spoken, again and again, by Google's speech engine (Android 14).
 - A quick tap doesn't stop the alarm. Holding Stop does, and it stays stopped.
 - Snooze goes quiet, rings again 5 minutes later, and can then be stopped.
 - A nap rings, snoozes and stops, with the app open in the background and with it closed.

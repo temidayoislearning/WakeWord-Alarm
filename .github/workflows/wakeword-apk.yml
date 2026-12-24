@@ -129,6 +129,10 @@ jobs:
           # Android 15 restores alarms by itself after a force stop. Older versions don't.
           - scenario: force-stopped
             api: 33
+          # Needs a system image that has a speech engine.
+          - scenario: voice
+            api: 34
+            image: google_apis
     env:
       RING_PHOTOS_IN_LOG: "1"
     steps:
@@ -146,6 +150,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
+          target: ${{ matrix.image || 'default' }}
           arch: x86_64
           disable-animations: true
           script: |

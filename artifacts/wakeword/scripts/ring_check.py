@@ -104,7 +104,7 @@ def stop_button():
     for y in range(height):
         start = y * width * 4
         hits = sum(all(abs(pixels[start + x * 4 + c] - STOP_COLOUR[c]) < 16 for c in range(3)) for x in columns)
-        run = run + 1 if hits > len(columns) * 0.6 else 0
+        run = run + 1 if hits > len(columns) * 0.45 else 0  # the label covers the rest, more so with large text
         if run > best:
             best, bottom = run, y
     return (width // 2, bottom - best // 2) if best >= 60 else None
