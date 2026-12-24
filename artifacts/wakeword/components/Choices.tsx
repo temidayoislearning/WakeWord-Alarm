@@ -85,6 +85,12 @@ export function Help({ children }: { children: React.ReactNode }) {
   return <Text style={[styles.help, { color: colors.mutedForeground }]}>{children}</Text>;
 }
 
+/** Something that went wrong, said where it happened. Never an Alert: that could cover the ring screen. */
+export function Problem({ children, testID }: { children: React.ReactNode; testID?: string }) {
+  const colors = useColors();
+  return <Text accessibilityLiveRegion="polite" testID={testID} style={[styles.problem, { color: colors.destructive }]}>{children}</Text>;
+}
+
 const styles = StyleSheet.create({
   group: { gap: 8 },
   label: { fontFamily: 'Inter_500Medium', fontSize: 14 },
@@ -96,4 +102,5 @@ const styles = StyleSheet.create({
   box: { width: 24, height: 24, borderRadius: 8, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   checkText: { fontFamily: 'Inter_500Medium', fontSize: 15, flexShrink: 1 },
   help: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19 },
+  problem: { fontFamily: 'Inter_500Medium', fontSize: 14, lineHeight: 20 },
 });

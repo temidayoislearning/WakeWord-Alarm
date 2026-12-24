@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { BigButton, TextButton } from '@/components/Buttons';
-import { Chips, Help } from '@/components/Choices';
+import { Chips, Help, Problem } from '@/components/Choices';
 import { ExpandRow, RowGroup } from '@/components/ExpandRow';
 import { MyVoiceRecorder } from '@/components/MyVoiceRecorder';
 import { useColors } from '@/hooks/useColors';
@@ -33,7 +33,7 @@ function intlName(code: string, type: 'language' | 'region') {
   }
 }
 
-function languageName(code: string, voices: DeviceVoice[] = []) {
+function languageName(code: string, voices: DeviceVoice[]) {
   const sample = voices.find((voice) => baseLanguage(voice.language) === code && voice.languageName);
   return sample?.languageName || intlName(code, 'language') || code.toUpperCase();
 }
@@ -56,11 +56,19 @@ function accentName(language: string, voices: DeviceVoice[]) {
 }
 
 /** The alarm's voice in a word or two, for the row that leads here. */
-export function voiceSummary(draft: AlarmDraft) {
+export function useVoiceSummary(draft: AlarmDraft) {
+  const code = baseLanguage(draft.voiceLanguage);
+  const [voices, setVoices] = useState<DeviceVoice[]>([]);
+  // Android knows the language's name ("French"); the app on its own only has the code ("fr").
+  useEffect(() => {
+    if (code === 'en' || Platform.OS !== 'android') return;
+    let current = true;
+    void getAccentVoices().then((found) => { if (current) setVoices(found); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [code]);
   if (draft.recordingUri) return 'Your recording';
   const { label } = getVoiceMode(draft.voiceMode);
-  const code = baseLanguage(draft.voiceLanguage);
-  return code === 'en' ? label : `${languageName(code)}, ${label.toLowerCase()}`;
+  return code === 'en' ? label : `${languageName(code, voices)}, ${label.toLowerCase()}`;
 }
 
 const connection = (voice: DeviceVoice) => (voice.requiresNetwork === true ? 'Online' : voice.requiresNetwork === false ? 'Offline' : 'On this phone');
@@ -74,6 +82,7 @@ export function VoiceModePicker({ draft, onChange }: Props) {
   const [languageChoice, setLanguageChoice] = useState<string | null>(null);
   const [activeAccent, setActiveAccent] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const [connectionFilter, setConnectionFilter] = useState<'all' | 'offline' | 'online'>('all');
 
   const refresh = useCallback(async () => {
@@ -117,6 +126,7 @@ export function VoiceModePicker({ draft, onChange }: Props) {
     draft.phrase.trim() || (language === 'en' ? 'Good morning. It is time to wake up.' : languageLabel),
     voiceMode,
     { id: voice?.id, language: voice?.language ?? (language === 'en' ? undefined : language), requiresNetwork: voice?.requiresNetwork },
+    setProblem,
   );
 
   const chooseLanguage = (code: string) => {
@@ -148,6 +158,7 @@ export function VoiceModePicker({ draft, onChange }: Props) {
   return (
     <View style={styles.page}>
       {recordingUri ? null : <BigButton tone="quiet" icon="play" label="Listen" onPress={() => listen()} testID="voice-listen" />}
+      {problem ? <Problem>{problem}</Problem> : null}
 
       <RowGroup>
         <ExpandRow icon="message-circle" title="Language" value={loading ? '…' : languageLabel} {...row('language')}>

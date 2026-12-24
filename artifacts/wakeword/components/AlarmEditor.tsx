@@ -3,13 +3,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 import { BigButton, IconButton, TextButton } from '@/components/Buttons';
-import { Chips, Help } from '@/components/Choices';
+import { Chips, Help, Problem } from '@/components/Choices';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { ExpandRow, RowGroup } from '@/components/ExpandRow';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { MoreOptions } from '@/components/MoreOptions';
 import { TimeWheel } from '@/components/TimeWheel';
-import { VoiceModePicker, voiceSummary } from '@/components/VoiceModePicker';
+import { useVoiceSummary, VoiceModePicker } from '@/components/VoiceModePicker';
 import { useColors } from '@/hooks/useColors';
 import { useScreenInsets } from '@/hooks/useScreenInsets';
 import {
@@ -51,6 +51,7 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
   const [pickingDays, setPickingDays] = useState(repeatChoice(initial.days) === 'custom');
   const [asking, setAsking] = useState<'save' | 'delete' | null>(null);
   const [wordsMissing, setWordsMissing] = useState(false);
+  const [voiceProblem, setVoiceProblem] = useState<string | null>(null);
   const wordsInput = useRef<TextInput>(null);
   const scroll = useRef<ScrollView>(null);
   const repeatTop = useRef(0);
@@ -59,17 +60,18 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
 
   const changed = JSON.stringify(draft) !== JSON.stringify(initial);
 
-  const save = () => {
+  /** An alarm needs something to say, whether it is being saved or tested. */
+  const withWords = (then: (draft: AlarmDraft) => void) => {
     setAsking(null);
     if (!draft.phrase.trim()) {
-      setPage('main');
       setWordsMissing(true);
       wordsInput.current?.focus();
       return;
     }
     Keyboard.dismiss();
-    onSave(draft);
+    then(draft);
   };
+  const save = () => withWords(onSave);
 
   // Leaving with changes asks first: someone who set a time and went back may think it's saved.
   const back = () => {
@@ -100,6 +102,7 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
 
   const ringsIn = schedulingParts({ ...draft, id: '' }).map((part) => minutesUntil(part, now)).filter((minutes): minutes is number => minutes !== null);
   const ideaIndex = PHRASE_IDEAS.indexOf(draft.phrase);
+  const voice = useVoiceSummary(draft);
   const extras = extrasOf(draft, Platform.OS !== 'ios').join(', ');
 
   if (page !== 'main') {
@@ -149,17 +152,18 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
             maxLength={PHRASE_LIMIT}
             style={[styles.input, { backgroundColor: colors.card, borderColor: wordsMissing ? colors.destructive : colors.border, color: colors.foreground }]}
           />
-          {wordsMissing ? <Text style={[styles.missing, { color: colors.destructive }]} testID="words-missing">Add a few words first, then set your alarm.</Text> : null}
+          {wordsMissing ? <View style={styles.problem}><Problem testID="words-missing">Add a few words for your alarm to say.</Problem></View> : null}
           <View style={styles.wordActions}>
             {draft.recordingUri ? <Help>Your own recording plays instead.</Help> : draft.phrase.trim() ? (
               <TextButton icon="play" label="Listen" testID="phrase-listen"
-                onPress={() => void previewVoice(draft.phrase.trim(), draft.voiceMode, { id: draft.voiceId, language: isEnglish(draft.voiceLanguage) && !draft.voiceId ? undefined : draft.voiceLanguage })} />
+                onPress={() => void previewVoice(draft.phrase.trim(), draft.voiceMode, { id: draft.voiceId, language: isEnglish(draft.voiceLanguage) && !draft.voiceId ? undefined : draft.voiceLanguage }, setVoiceProblem)} />
             ) : null}
             {ideaIndex >= 0 || !draft.phrase ? (
               <TextButton icon="refresh-cw" label="Another idea" testID="phrase-idea"
                 onPress={() => { setWordsMissing(false); change({ phrase: PHRASE_IDEAS[(ideaIndex + 1) % PHRASE_IDEAS.length] }); }} />
             ) : null}
           </View>
+          {voiceProblem ? <Problem>{voiceProblem}</Problem> : null}
         </View>
 
         <View style={styles.section} onLayout={(event) => { repeatTop.current = event.nativeEvent.layout.y; }}>
@@ -193,9 +197,9 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
         </View>
 
         <RowGroup>
-          <ExpandRow icon="volume-2" title="Voice" value={voiceSummary(draft)} onPress={() => { Keyboard.dismiss(); setPage('voice'); }} testID="voice-row" />
+          <ExpandRow icon="volume-2" title="Voice" value={voice} onPress={() => { Keyboard.dismiss(); setPage('voice'); }} testID="voice-row" />
           <ExpandRow icon="sliders" title="More options" detail={extras ? extras[0].toUpperCase() + extras.slice(1) : 'Snooze, gentle wake, weather'} onPress={() => { Keyboard.dismiss(); setPage('more'); }} testID="more-row" />
-          <ExpandRow icon="bell" title="Test this alarm" detail="Hear it exactly as it will ring" onPress={() => { Keyboard.dismiss(); onTest(draft); }} testID="test-alarm" />
+          <ExpandRow icon="bell" title="Test this alarm" detail="Hear it exactly as it will ring" onPress={() => withWords(onTest)} testID="test-alarm" />
         </RowGroup>
       </KeyboardAwareScrollViewCompat>
 
@@ -225,7 +229,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 20, gap: 20, width: '100%', maxWidth: 560, alignSelf: 'center' },
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 16 },
   input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 54, fontFamily: 'Inter_500Medium', fontSize: 17, marginTop: 10 },
-  missing: { fontFamily: 'Inter_500Medium', fontSize: 14, marginTop: 8 },
+  problem: { marginTop: 8 },
   wordActions: { flexDirection: 'row', alignItems: 'center', gap: 18, minHeight: 44, marginTop: 2 },
   section: { gap: 12 },
   days: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },

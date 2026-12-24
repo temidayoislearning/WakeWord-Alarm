@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { TextButton } from '@/components/Buttons';
-import { CheckRow, Chips, Help } from '@/components/Choices';
+import { CheckRow, Chips, Help, Problem } from '@/components/Choices';
 import { useColors } from '@/hooks/useColors';
 import { EARLY_OPTIONS } from '@/lib/earlyRing';
 import { searchCities, type City } from '@/lib/weather';
@@ -83,7 +83,7 @@ export function WeatherOption({ enabled, onChange, early, onEarlyChange, city, o
             </Pressable>
           ))}
           {results?.length === 0 ? <Help>No city found. Check the spelling.</Help> : null}
-          {error ? <Text style={[styles.error, { color: colors.destructive }]} testID="weather-error">{error}</Text> : null}
+          {error ? <Problem testID="weather-error">{error}</Problem> : null}
         </View>
       ) : null}
 
@@ -104,5 +104,4 @@ const styles = StyleSheet.create({
   input: { flex: 1, borderWidth: 1, borderRadius: 13, paddingHorizontal: 14, minHeight: 48, fontFamily: 'Inter_400Regular', fontSize: 16 },
   searchButton: { width: 48, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   result: { borderWidth: 1, borderRadius: 13, paddingHorizontal: 14, minHeight: 46, justifyContent: 'center' },
-  error: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19 },
 });

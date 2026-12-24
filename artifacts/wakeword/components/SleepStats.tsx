@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { TextButton } from '@/components/Buttons';
 import { Help } from '@/components/Choices';
+import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { ExpandRow, RowGroup } from '@/components/ExpandRow';
 import { useColors } from '@/hooks/useColors';
 import { useScreenInsets } from '@/hooks/useScreenInsets';
@@ -45,21 +46,13 @@ export function SleepStats() {
   const [history, setHistory] = useState<History | null>(null);
   const [windowDays, setWindowDays] = useState<7 | 30>(7);
   const [selected, setSelected] = useState<number | null>(null);
+  const [clearing, setClearing] = useState(false);
 
   useEffect(() => { void loadHistory().then(setHistory); }, []);
 
   const stats = useMemo(() => (history ? computeStats(history, windowDays) : null), [history, windowDays]);
   const maxUp = Math.max(10, ...(stats?.days.map((day) => day.getUpMinutes ?? 0) ?? [0]));
   const point = selected !== null && stats ? stats.days[selected] : null;
-
-  const confirmClear = () => {
-    const run = () => void clearHistory().then(() => loadHistory().then(setHistory));
-    if (Platform.OS === 'web') { run(); return; }
-    Alert.alert('Clear your morning history?', 'This deletes all recorded wake-ups on this phone. It can’t be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Clear', style: 'destructive', onPress: run },
-    ]);
-  };
 
   const tiles = stats ? [
     { label: 'Usual wake-up', value: clock(stats.usualWake), note: `over ${stats.mornings} morning${stats.mornings === 1 ? '' : 's'}` },
@@ -71,20 +64,21 @@ export function SleepStats() {
   const row = (id: string) => ({ testID: `stats-${id}-row`, open: open === id, onPress: () => setOpen(open === id ? null : id) });
 
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }, empty && styles.grow]} showsVerticalScrollIndicator={false} testID="sleep-stats">
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit>Mornings</Text>
-        {empty ? null : (
-          <View style={[styles.segment, { backgroundColor: colors.accent }]} accessibilityRole="radiogroup">
-            {([7, 30] as const).map((value) => (
-              <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: windowDays === value }} testID={`stats-${value}`} onPress={() => setWindowDays(value)}
-                style={[styles.segmentItem, windowDays === value && { backgroundColor: colors.card }]}>
-                <Text style={[styles.segmentText, { color: windowDays === value ? colors.foreground : colors.accentForeground }]}>{value} days</Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-      </View>
+    <View style={styles.fill}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }, empty && styles.grow]} showsVerticalScrollIndicator={false} testID="sleep-stats">
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit>Mornings</Text>
+          {empty ? null : (
+            <View style={[styles.segment, { backgroundColor: colors.accent }]} accessibilityRole="radiogroup">
+              {([7, 30] as const).map((value) => (
+                <Pressable key={value} accessibilityRole="radio" accessibilityState={{ selected: windowDays === value }} testID={`stats-${value}`} onPress={() => setWindowDays(value)}
+                  style={[styles.segmentItem, windowDays === value && { backgroundColor: colors.card }]}>
+                  <Text style={[styles.segmentText, { color: windowDays === value ? colors.foreground : colors.accentForeground }]}>{value} days</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
 
         {!stats ? null : empty ? (
           <View style={styles.empty} testID="stats-empty">
@@ -138,34 +132,39 @@ export function SleepStats() {
 
             <RowGroup>
               <ExpandRow icon="list" title="Recent mornings" {...row('recent')}>
-            <View testID="stats-table">
-              <View style={[styles.row, { borderColor: colors.border }]}>
-                {['Day', 'Up at', 'Snoozes', 'Up in', 'In bed'].map((head) => (
-                  <Text key={head} style={[styles.cell, styles.headCell, head === 'Up at' || head === 'In bed' ? styles.wideCell : null, { color: colors.mutedForeground }]}>{head}</Text>
-                ))}
-              </View>
-              {stats.recent.map((item) => {
-                const stopped = new Date(item.stoppedAt as number);
-                return (
-                  <View key={item.firstRingAt} style={[styles.row, { borderColor: colors.border }]}>
-                    <Text style={[styles.cell, { color: colors.foreground }]}>{stopped.toLocaleDateString([], { weekday: 'short', day: 'numeric' })}</Text>
-                    <Text style={[styles.cell, styles.wideCell, { color: colors.foreground }]}>{clock(stopped.getHours() * 60 + stopped.getMinutes())}</Text>
-                    <Text style={[styles.cell, { color: colors.foreground }]}>{item.snoozes}</Text>
-                    <Text style={[styles.cell, { color: colors.foreground }]}>{compact(item.getUpMinutes)}</Text>
-                    <Text style={[styles.cell, styles.wideCell, { color: colors.foreground }]}>{compact(item.inBedMinutes)}</Text>
+                <View testID="stats-table">
+                  <View style={[styles.row, { borderColor: colors.border }]}>
+                    {['Day', 'Up at', 'Snoozes', 'Up in', 'In bed'].map((head) => (
+                      <Text key={head} style={[styles.cell, styles.headCell, head === 'Up at' || head === 'In bed' ? styles.wideCell : null, { color: colors.mutedForeground }]}>{head}</Text>
+                    ))}
                   </View>
-                );
-              })}
-            </View>
+                  {stats.recent.map((item) => {
+                    const stopped = new Date(item.stoppedAt as number);
+                    return (
+                      <View key={item.firstRingAt} style={[styles.row, { borderColor: colors.border }]}>
+                        <Text style={[styles.cell, { color: colors.foreground }]}>{stopped.toLocaleDateString([], { weekday: 'short', day: 'numeric' })}</Text>
+                        <Text style={[styles.cell, styles.wideCell, { color: colors.foreground }]}>{clock(stopped.getHours() * 60 + stopped.getMinutes())}</Text>
+                        <Text style={[styles.cell, { color: colors.foreground }]}>{item.snoozes}</Text>
+                        <Text style={[styles.cell, { color: colors.foreground }]}>{compact(item.getUpMinutes)}</Text>
+                        <Text style={[styles.cell, styles.wideCell, { color: colors.foreground }]}>{compact(item.inBedMinutes)}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
               </ExpandRow>
               <ExpandRow icon="info" title="About these numbers" {...row('about')}>
                 <Help>They come from your alarms, snoozes and stops, and from when you opened the night clock or started wind-down sounds. WakeWord doesn’t measure sleep. This history stays on this phone.</Help>
-                <TextButton label="Clear history" icon="trash-2" onPress={confirmClear} testID="stats-clear" />
+                <TextButton label="Clear history" icon="trash-2" onPress={() => setClearing(true)} testID="stats-clear" />
               </ExpandRow>
             </RowGroup>
           </>
         )}
-    </ScrollView>
+      </ScrollView>
+      {clearing ? (
+        <ConfirmSheet danger title="Clear your morning history?" detail="This deletes all recorded wake-ups on this phone. It can’t be undone." confirm="Clear" cancel="Keep it"
+          onConfirm={() => { setClearing(false); void clearHistory().then(loadHistory).then(setHistory); }} onDismiss={() => setClearing(false)} />
+      ) : null}
+    </View>
   );
 }
 

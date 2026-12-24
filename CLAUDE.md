@@ -35,7 +35,7 @@ The first layout put every feature on one page: 76 things to tap for a single al
 - Home shows alarms and one button to add another. Nothing else goes there.
 - A new feature gets one line: in `MoreOptions` if it belongs to an alarm, in `SleepTab` if it belongs to the evening. Its controls and help text appear when that line is tapped.
 - A new alarm must be ready to save as it opens. Every setting has a working default.
-- Never use a `Modal`, or an `Alert` that could be left open overnight: both cover the ring screen and hide Stop. Use `ConfirmSheet`.
+- Never use a `Modal` or an `Alert`: left open overnight, either would cover the ring screen and hide Stop. Ask with `ConfirmSheet`, and say what went wrong with `Problem`, where it happened.
 - `SleepTab` is hidden behind the other tabs, never unmounted, because its wind-down sound must play on.
 
 ## Testing

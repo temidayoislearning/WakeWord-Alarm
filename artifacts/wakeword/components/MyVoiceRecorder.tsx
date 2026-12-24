@@ -1,10 +1,10 @@
 import { AudioModule, RecordingPresets, useAudioPlayer, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
-import React from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
 import { BigButton, IconButton, TextButton } from '@/components/Buttons';
-import { Help } from '@/components/Choices';
+import { Help, Problem } from '@/components/Choices';
 
 type Props = {
   value?: string;
@@ -16,14 +16,13 @@ export function MyVoiceRecorder({ value, onChange }: Props) {
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, directory: 'document' });
   const { isRecording, durationMillis } = useAudioRecorderState(recorder);
   const player = useAudioPlayer(value ?? null);
+  const [blocked, setBlocked] = useState(false);
 
   const startRecording = async () => {
     let permission = await AudioModule.getRecordingPermissionsAsync();
     if (!permission.granted) permission = await AudioModule.requestRecordingPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Microphone access needed', 'Allow microphone access to record your own alarm.');
-      return;
-    }
+    setBlocked(!permission.granted);
+    if (!permission.granted) return;
     await recorder.prepareToRecordAsync();
     recorder.record();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
@@ -49,6 +48,7 @@ export function MyVoiceRecorder({ value, onChange }: Props) {
         onPress={() => void (isRecording ? stopRecording() : startRecording())}
         testID="record-my-voice"
       />
+      {blocked ? <Problem>Allow the microphone for WakeWord in your phone’s settings to record.</Problem> : null}
       {value && !isRecording ? (
         <View style={styles.saved}>
           <TextButton icon="play" label="Play recording" onPress={play} testID="preview-my-voice" />
