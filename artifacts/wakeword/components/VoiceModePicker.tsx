@@ -18,7 +18,7 @@ type Props = {
   draft: AlarmDraft;
   onChange: (next: Partial<AlarmDraft>) => void;
 };
-type LanguageChoice = { code: string; name: string; nativeName?: string; voices: number; offline: number };
+type LanguageChoice = { code: string; name: string; nativeName?: string; offline: number };
 
 function baseLanguage(tag: string | undefined) {
   return (tag || 'en').split(/[-_]/)[0].toLowerCase();
@@ -107,8 +107,7 @@ export function VoiceModePicker({ draft, onChange }: Props) {
     const byCode = new Map<string, LanguageChoice>();
     for (const voice of voices) {
       const code = baseLanguage(voice.language);
-      const entry = byCode.get(code) ?? { code, name: languageName(code, voices), nativeName: voice.nativeLanguageName, voices: 0, offline: 0 };
-      entry.voices += 1;
+      const entry = byCode.get(code) ?? { code, name: languageName(code, voices), nativeName: voice.nativeLanguageName, offline: 0 };
       if (voice.requiresNetwork === false) entry.offline += 1;
       byCode.set(code, entry);
     }
@@ -147,6 +146,18 @@ export function VoiceModePicker({ draft, onChange }: Props) {
     await Linking.openSettings();
   };
 
+  // Only Android says which voices work offline.
+  const needsInternet = (item: LanguageChoice) => Platform.OS === 'android' && item.offline === 0;
+  const languageRow = (item: LanguageChoice) => (
+    <Pressable key={item.code} accessibilityRole="radio" accessibilityState={{ selected: language === item.code, checked: language === item.code }}
+      accessibilityLabel={item.name} onPress={() => chooseLanguage(item.code)} style={styles.choice}>
+      <Text style={[styles.choiceName, styles.choiceCopy, { color: colors.foreground }]}>
+        {item.name}{item.nativeName && item.nativeName.toLowerCase() !== item.name.toLowerCase() ? ` · ${item.nativeName}` : ''}
+      </Text>
+      {language === item.code ? <Feather name="check-circle" size={20} color={colors.primary} /> : null}
+    </Pressable>
+  );
+
   const row = (id: string) => ({ testID: `${id}-selector`, open: open === id, onPress: () => setOpen(open === id ? null : id) });
   const phoneSettings = (
     <View style={styles.links}>
@@ -162,18 +173,13 @@ export function VoiceModePicker({ draft, onChange }: Props) {
 
       <RowGroup>
         <ExpandRow icon="message-circle" title="Language" value={loading ? '…' : languageLabel} {...row('language')}>
-          {languages.map((item) => (
-            <Pressable key={item.code} accessibilityRole="radio" accessibilityState={{ selected: language === item.code, checked: language === item.code }}
-              accessibilityLabel={`${item.name}, ${item.voices} voices`} onPress={() => chooseLanguage(item.code)} style={styles.choice}>
-              <View style={styles.choiceCopy}>
-                <Text style={[styles.choiceName, { color: colors.foreground }]}>
-                  {item.name}{item.nativeName && item.nativeName.toLowerCase() !== item.name.toLowerCase() ? ` · ${item.nativeName}` : ''}
-                </Text>
-                {Platform.OS === 'android' && !item.offline ? <Text style={[styles.choiceDetail, { color: colors.mutedForeground }]}>Needs internet</Text> : null}
-              </View>
-              {language === item.code ? <Feather name="check-circle" size={20} color={colors.primary} /> : null}
-            </Pressable>
-          ))}
+          <View>{languages.filter((item) => !needsInternet(item)).map(languageRow)}</View>
+          {languages.some(needsInternet) ? (
+            <View>
+              <Text accessibilityRole="header" style={[styles.group, { color: colors.mutedForeground }]}>These need internet</Text>
+              {languages.filter(needsInternet).map(languageRow)}
+            </View>
+          ) : null}
           <Help>{!loading && !languages.length ? 'No voices found.' : 'These are the languages your phone can speak.'} Add more in Voice settings, then refresh.</Help>
           {phoneSettings}
         </ExpandRow>
@@ -250,6 +256,7 @@ const styles = StyleSheet.create({
   choiceCopy: { flex: 1 },
   choiceName: { fontFamily: 'Inter_500Medium', fontSize: 15 },
   choiceDetail: { fontFamily: 'Inter_400Regular', fontSize: 13, marginTop: 1 },
+  group: { fontFamily: 'Inter_600SemiBold', fontSize: 13, marginTop: 6 },
   play: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   accents: { gap: 8, paddingVertical: 8 },
   accent: { borderWidth: 1, borderRadius: 20, minHeight: 40, justifyContent: 'center', paddingHorizontal: 15 },

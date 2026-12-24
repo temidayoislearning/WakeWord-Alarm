@@ -65,7 +65,7 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 ### Language picker (PR #3)
 | # | Test | How | Result | Date / phone / build |
 |---|------|-----|--------|----------------------|
-| L1 | Languages listed | Voice > Language: are your phone's languages there? The ones that need internet say so | ⬜ | |
+| L1 | Languages listed | Voice > Language: are your phone's languages there? The ones that need internet come last, under their own heading | ⬜ | |
 | L2 | Accents follow language | Pick a non-English language: Accent shows only that language | ⬜ | |
 | L3 | No translation note | A non-English language shows "WakeWord doesn't translate…" | ⬜ | |
 | L4 | Preview speaks the language | Type a phrase in that language, tap Listen | ⬜ | |

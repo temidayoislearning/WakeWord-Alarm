@@ -242,12 +242,13 @@ def make_alarm(once=False, glow=None, early=None, phrase=None):
 
 def save_alarm(button='set-alarm'):
     tap(scroll_to(id=button))
-    time.sleep(3)
+    # A busy emulator can take a while: saving is over when home is back, or a warning is shown.
+    wait_for(lambda: find(screen(), id='next-alarm') or find(screen(), text='Later'), 30)
     later = find(screen(), text='Later')
     if later:
         print('the app warned:', [node.get('text') for node in screen() if node.get('text')][-4:])
         tap(later)
-    report('alarm is scheduled with Android', armed(), ', '.join(f'{due:%a %H:%M}' for due in armed()))
+    report('alarm is scheduled with Android', wait_for(armed, 10), ', '.join(f'{due:%a %H:%M}' for due in armed()))
 
 
 def start_nap():
