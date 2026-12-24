@@ -129,6 +129,11 @@ def ringing():
     return bool(re.search(r'ServiceRecord\{[^}]*WakeWordAlarmAudioService', shell(f'dumpsys activity services {PACKAGE}')))
 
 
+def armed():
+    """Whether Android itself is holding an alarm for WakeWord right now."""
+    return bool(re.search(r'Alarm\{[^}]*' + re.escape(PACKAGE), shell('dumpsys alarm')))
+
+
 def top_activity():
     found = re.search(r'topResumedActivity=(.*)', shell('dumpsys activity activities'))
     return found.group(1) if found else ''
@@ -217,13 +222,17 @@ def make_alarm(once=False, glow=None, phrase=None):
     if later:
         print('the app warned:', [node.get('text') for node in screen() if node.get('text')][:4])
         tap(later)
-    report('alarm is scheduled with Android', PACKAGE in shell('dumpsys alarm'))
+    report('alarm is scheduled with Android', armed())
 
 
 def leave_app(kill):
+    """Go home. With `kill`, also swipe the app away, so an alarm has to start it from nothing."""
     shell('input keyevent 3')
     time.sleep(3)
     if kill:
+        for task in re.findall(r'taskId=(\d+): ' + re.escape(PACKAGE), shell('am stack list')):
+            shell(f'am stack remove {task}')
+        time.sleep(1)
         for pid in shell(f'pidof {PACKAGE}').split():
             shell(f'kill -9 {pid}')
         time.sleep(1)
@@ -241,6 +250,14 @@ def screen_off(pin=True):
 def ring_at(when, name='alarm rings on time'):
     set_clock(when - timedelta(seconds=8))
     return report(name, wait_for(ringing, 40), f'phone clock {device_time():%H:%M:%S}')
+
+
+def open_from_notification():
+    shell('cmd statusbar expand-notifications')
+    time.sleep(2)
+    spot = wait_for(lambda: find(screen(), text='WakeWord alarm'), 15)
+    if report('the alarm notification is there', spot):
+        tap(spot)
 
 
 def expect_ring_screen(name, seconds=30):
@@ -321,13 +338,26 @@ def one_time():
 
 
 def snooze_repeating():
-    """Snooze a weekday alarm that rang with the app closed."""
+    """Phone in use: open a weekday alarm from its notification and snooze it straight away."""
     make_alarm()
     leave_app(kill=True)
-    screen_off()
     ring_at(MONDAY.replace(hour=7))
-    if expect_ring_screen('ring screen shows over the PIN lock'):
+    open_from_notification()
+    if expect_ring_screen('tapping the notification shows the ring screen'):
         snooze_then_stop(MONDAY.replace(hour=7))
+
+
+def phone_in_use():
+    """Phone in use: open a weekday alarm from its notification and stop it straight away."""
+    make_alarm()
+    leave_app(kill=True)
+    ring_at(MONDAY.replace(hour=7))
+    open_from_notification()
+    spot = expect_ring_screen('tapping the notification shows the ring screen')
+    if spot:
+        # WakeWord stays open after this, so its own clock must not start the same alarm again.
+        set_clock(MONDAY.replace(hour=7, second=5))
+        hold_to_stop(spot)
 
 
 def snooze_one_time():
@@ -466,10 +496,10 @@ def force_stopped():
     shell('input keyevent 3')
     shell(f'am force-stop {PACKAGE}')
     time.sleep(2)
-    print('alarms left with Android after the force stop:', PACKAGE in shell('dumpsys alarm | grep -A400 "Pending alarm"'))
+    print('after the force stop Android', 'still has the alarm' if armed() else 'has deleted the alarm')
     open_app()
-    wait_for(lambda: PACKAGE in top_activity(), 20)
-    time.sleep(8)
+    # Checked before the clock is moved, because moving it also makes Android re-arm alarms.
+    report('reopening the app gives the alarm back to Android', wait_for(armed, 25, every=2))
     leave_app(kill=False)
     screen_off()
     ring_at(MONDAY.replace(hour=7), 'alarm rings after a force stop, once the app was reopened')
@@ -479,7 +509,7 @@ def force_stopped():
 
 
 SCENARIOS = {
-    'small-phone': small_phone, 'force-stopped': force_stopped,
+    'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'reboot': reboot,

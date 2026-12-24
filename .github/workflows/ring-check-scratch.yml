@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [small-phone, force-stopped, repeating, one-time, snooze-repeating, snooze-one-time, opened-late, reopened-later, nap, nap-closed, gradual-wake, reboot]
+        scenario: [phone-in-use, snooze-repeating, reopened-later, force-stopped]
     env:
       RING_PHOTOS_IN_LOG: "1"
     steps:
