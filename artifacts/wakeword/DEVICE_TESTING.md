@@ -85,6 +85,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T38 | A real morning is recorded | Let an alarm ring, snooze once, then Stop: the stats screen shows that morning with 1 snooze and the right 'Up at' time | ⬜ | |
 | T39 | Time in bed appears | Open the night clock (or start wind-down) at bedtime, then stop the alarm next morning: 'In bed' shows a plausible duration | ⬜ | |
 | T40 | Test rings and naps aren't counted | Use Test on an alarm and take a nap: neither appears in Recent mornings | ⬜ | |
+| T41 | Bedtime routine ticks and resets | Tick some steps in the evening, close and reopen the app: ticks are kept. The next evening (after noon) all ticks are cleared, your steps are kept | ⬜ | |
+| T42 | Routine edit and night clock | Edit: add and remove a step. Tick everything: 'All done. Open the night clock' opens the night clock | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

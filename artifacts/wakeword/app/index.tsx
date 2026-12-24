@@ -35,6 +35,7 @@ import { SLEEP_IN_OPTIONS, baseAlarmId, formatSleepIn, hasWeekend, partForId, sc
 import { GLOW_OPTIONS } from '@/lib/sunriseGlow';
 import { NightClock } from '@/components/NightClock';
 import { WindDownCard } from '@/components/WindDownCard';
+import { BedtimeRoutineCard } from '@/components/BedtimeRoutineCard';
 import { SleepStats } from '@/components/SleepStats';
 import { recordBedtime, recordRing, recordSnooze, recordStop } from '@/lib/sleepLog';
 import { loadNap, NAP_ID, NAP_OPTIONS, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
@@ -864,6 +865,7 @@ export default function WakeWordHome() {
             </View>
 
             <WindDownCard alarmRinging={isRinging} />
+            <BedtimeRoutineCard onOpenNightClock={() => { setNightClockOpen(true); void recordBedtime(); }} />
           </>
   );
 
