@@ -23,8 +23,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - {scenario: repeating, api: 33, image: default}
+          - {scenario: one-time, api: 33, image: default}
+          - {scenario: snooze-repeating, api: 33, image: default}
+          - {scenario: snooze-one-time, api: 33, image: default}
+          - {scenario: opened-late, api: 33, image: default}
+          - {scenario: reopened-later, api: 33, image: default}
+          - {scenario: nap, api: 33, image: default}
+          - {scenario: nap-closed, api: 33, image: default}
+          - {scenario: gradual-wake, api: 33, image: default}
+          - {scenario: phone-in-use, api: 33, image: default}
+          - {scenario: app-open, api: 33, image: default}
+          - {scenario: early-ring, api: 33, image: default}
+          - {scenario: small-phone, api: 33, image: default}
+          - {scenario: reboot, api: 33, image: default}
+          - {scenario: reopened-later, api: 35, image: default}
           - {scenario: app-open, api: 35, image: default}
-          - {scenario: early-ring, api: 35, image: default}
+          - {scenario: small-phone, api: 35, image: default}
           - {scenario: voice, api: 34, image: google_apis}
     env:
       RING_PHOTOS_IN_LOG: "1"
@@ -33,7 +48,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: WakeWord-Android-preview
-          run-id: 51504737255
+          run-id: 51508184884
           github-token: ${{ github.token }}
           path: preview
       - name: Enable emulator acceleration
