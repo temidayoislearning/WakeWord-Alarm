@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+"""Ring checks on an Android emulator.
+
+Fires real alarms, mostly with the app closed and the phone locked with a PIN, then checks that
+the ring screen appears and that Stop and Snooze really silence the alarm. It moves the
+emulator's clock instead of waiting, so it needs an emulator image that allows `adb root`.
+
+    python3 ring_check.py <scenario>     (see SCENARIOS at the bottom)
+
+It clears WakeWord's data and sets a PIN, so it refuses to run on anything but an emulator.
+What it can't tell you: how the voice sounds, or whether a real phone's battery saver interferes.
+"""
+import base64
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta
+
+PACKAGE = 'com.temidayoislearning.wakeword'
+PIN = '1234'
+MONDAY = datetime(2027, 1, 4)
+WIDTH, HEIGHT = 412, 892  # a typical phone, in dp; resize() changes it
+NAV_BAR = 48
+STOP_COLOUR = (200, 180, 255)  # the default theme's accent, which only the ring screen draws this wide
+results = []
+
+
+# --- Talking to the emulator -------------------------------------------------------------
+
+def adb(*args, timeout=90):
+    done = subprocess.run(['adb', *args], capture_output=True, text=True, timeout=timeout)
+    return done.stdout + done.stderr
+
+
+def shell(command):
+    return adb('shell', command)
+
+
+def screen():
+    """Everything on screen now, or [] if Android can't describe it (for example mid-animation)."""
+    for _ in range(4):
+        if 'dumped to' in shell('uiautomator dump /sdcard/ring.xml'):
+            try:
+                return list(ET.fromstring(adb('exec-out', 'cat /sdcard/ring.xml')).iter('node'))
+            except ET.ParseError:
+                pass
+        time.sleep(1)
+    return []
+
+
+def find(nodes, id=None, text=None):
+    """Centre of a visible element, by test ID or exact text."""
+    for node in nodes:
+        if (id and node.get('resource-id') == id) or (text and (node.get('text') or '').lower() == text.lower()):
+            left, top, right, bottom = map(int, re.findall(r'-?\d+', node.get('bounds')))
+            x, y = (left + right) // 2, (top + bottom) // 2
+            if bottom - top > 8 and 30 < y < HEIGHT - NAV_BAR - 4:
+                return x, y
+    return None
+
+
+def tap(spot):
+    shell(f'input tap {spot[0]} {spot[1]}')
+    time.sleep(0.8)
+
+
+def scroll_to(id=None, text=None, swipes=30):
+    for _ in range(swipes):
+        spot = find(screen(), id, text)
+        if spot:
+            return spot
+        shell(f'input swipe {WIDTH // 2} {int(HEIGHT * .8)} {WIDTH // 2} {int(HEIGHT * .4)} 600')
+        time.sleep(0.5)
+    raise RuntimeError(f'Could not find {id or text!r} by scrolling')
+
+
+def stop_button():
+    """Centre of the Stop button as actually drawn, or None unless all of it can be seen.
+
+    Reads the picture rather than the element list: the ring screen's animation can keep Android
+    from describing it, and a button pushed off the bottom would still be listed.
+    """
+    raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout
+    if len(raw) < 16:
+        return None
+    width, height = struct.unpack('<II', raw[:8])
+    pixels = raw[len(raw) - width * height * 4:]
+    columns = range(40, width - 40, 4)
+    best = run = 0
+    bottom = 0
+    for y in range(height):
+        start = y * width * 4
+        hits = sum(all(abs(pixels[start + x * 4 + c] - STOP_COLOUR[c]) < 16 for c in range(3)) for x in columns)
+        run = run + 1 if hits > len(columns) * 0.6 else 0
+        if run > best:
+            best, bottom = run, y
+    return (width // 2, bottom - best // 2) if best >= 60 else None
+
+
+def snooze_button():
+    listed = find(screen(), id='snooze-alarm')
+    stop = stop_button()
+    return listed or (stop and (stop[0], stop[1] - 75))  # it sits right above Stop
+
+
+def wait_for(check, seconds, every=0.5):
+    end = time.time() + seconds
+    while time.time() < end:
+        value = check()
+        if value:
+            return value
+        time.sleep(every)
+    return None
+
+
+def device_time():
+    return datetime.strptime(shell("date '+%Y-%m-%d %H:%M:%S'").strip(), '%Y-%m-%d %H:%M:%S')
+
+
+def set_clock(when):
+    shell(f'date {when:%m%d%H%M%Y.%S}')
+
+
+def ringing():
+    return bool(re.search(r'ServiceRecord\{[^}]*WakeWordAlarmAudioService', shell(f'dumpsys activity services {PACKAGE}')))
+
+
+def armed():
+    """Whether Android itself is holding an alarm for WakeWord right now."""
+    return bool(re.search(r'Alarm\{[^}]*' + re.escape(PACKAGE), shell('dumpsys alarm')))
+
+
+def top_activity():
+    found = re.search(r'topResumedActivity=(.*)', shell('dumpsys activity activities'))
+    return found.group(1) if found else ''
+
+
+# --- Reporting ---------------------------------------------------------------------------
+
+def report(name, ok, detail=''):
+    results.append((name, bool(ok)))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}{f'  [{detail}]' if detail else ''}", flush=True)
+    return bool(ok)
+
+
+def photo(name):
+    png = subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True, timeout=60).stdout
+    with open(f'ring-{name}.png', 'wb') as file:
+        file.write(png)
+    if os.environ.get('RING_PHOTOS_IN_LOG'):
+        text = base64.b64encode(png).decode()
+        for start in range(0, len(text), 3000):
+            print(f'PHOTO {name} {text[start:start + 3000]}')
+
+
+def diagnose():
+    print('--- on top:', top_activity())
+    print('--- on screen:', [node.get('text') for node in screen() if node.get('text')][:30])
+    print('--- app log:')
+    print('\n'.join(adb('logcat', '-d', '-v', 'brief', '-s', 'ReactNativeJS', 'AndroidRuntime:E', 'ActivityManager:W').splitlines()[-25:]))
+
+
+# --- Steps shared by the scenarios ---------------------------------------------------------
+
+def prepare():
+    adb('root')
+    adb('wait-for-device')
+    time.sleep(2)
+    if 'ranchu' not in shell('getprop ro.hardware') and 'goldfish' not in shell('getprop ro.hardware'):
+        sys.exit('This is not an emulator. Refusing to clear data or set a PIN.')
+    for setting in ('global auto_time 0', 'global auto_time_zone 0', 'system screen_off_timeout 1800000'):
+        shell(f'settings put {setting}')
+    shell(f'pm clear {PACKAGE}')
+    shell(f'pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS')
+    shell(f'appops set {PACKAGE} USE_FULL_SCREEN_INTENT allow')
+    resize(WIDTH, HEIGHT)
+
+
+def resize(width, height, font_scale=1.0):
+    global WIDTH, HEIGHT
+    WIDTH, HEIGHT = width, height
+    shell(f'wm size {width}x{height}')
+    shell('wm density 160')  # one pixel per dp keeps the arithmetic simple
+    shell(f'settings put system font_scale {font_scale}')
+    time.sleep(2)
+
+
+def open_app():
+    shell(f'monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1')
+
+
+def start_app(at):
+    set_clock(at)
+    open_app()
+    if not wait_for(lambda: find(screen(), text='SET YOUR ALARM'), 90):
+        raise RuntimeError('The app did not open')
+
+
+def make_alarm(once=False, glow=None, phrase=None):
+    """Create a 7:00 AM alarm in the app itself, weekdays unless `once`."""
+    start_app(MONDAY.replace(hour=6, minute=30))
+    if phrase:
+        tap(scroll_to(id='phrase-input'))
+        shell(f"input text '{phrase.replace(' ', '%s')}'")
+        time.sleep(1)
+        if 'mInputShown=true' in shell('dumpsys input_method'):
+            shell('input keyevent 4')
+            time.sleep(1)
+    else:
+        tap(scroll_to(text='Good morning! Time to get up'))
+    if once:
+        tap(scroll_to(text='Once'))
+    if glow:
+        tap(scroll_to(id=f'glow-{glow}'))
+    tap(scroll_to(id='set-alarm'))
+    time.sleep(3)
+    later = find(screen(), text='Later')
+    if later:
+        print('the app warned:', [node.get('text') for node in screen() if node.get('text')][:4])
+        tap(later)
+    report('alarm is scheduled with Android', armed())
+
+
+def leave_app(kill):
+    """Go home. With `kill`, also swipe the app away, so an alarm has to start it from nothing."""
+    shell('input keyevent 3')
+    time.sleep(3)
+    if kill:
+        for task in re.findall(r'taskId=(\d+): ' + re.escape(PACKAGE), shell('am stack list')):
+            shell(f'am stack remove {task}')
+        time.sleep(1)
+        for pid in shell(f'pidof {PACKAGE}').split():
+            shell(f'kill -9 {pid}')
+        time.sleep(1)
+        report('app is closed', not shell(f'pidof {PACKAGE}').strip())
+
+
+def screen_off(pin=True):
+    if pin:
+        shell(f'locksettings set-pin {PIN}')
+    shell('input keyevent 26')
+    time.sleep(3)
+    report('screen is off' + (' and locked with a PIN' if pin else ''), 'mWakefulness=Awake' not in shell('dumpsys power'))
+
+
+def ring_at(when, name='alarm rings on time'):
+    set_clock(when - timedelta(seconds=8))
+    return report(name, wait_for(ringing, 40), f'phone clock {device_time():%H:%M:%S}')
+
+
+def open_from_notification():
+    shell('cmd statusbar expand-notifications')
+    time.sleep(2)
+    spot = wait_for(lambda: find(screen(), text='WakeWord alarm'), 15)
+    if report('the alarm notification is there', spot):
+        tap(spot)
+
+
+def expect_ring_screen(name, seconds=30):
+    """The ring screen is up and its Stop button is fully visible."""
+    spot = wait_for(stop_button, seconds)
+    report(name, spot, f'phone clock {device_time():%H:%M:%S}')
+    if not spot:
+        photo('no-stop-button')
+        diagnose()
+    return spot
+
+
+def quiet_for(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if ringing():
+            return False
+        time.sleep(1)
+    return True
+
+
+def hold_to_stop(spot):
+    for attempt in ('first try', 'second try'):  # a busy phone can miss the start of a hold
+        shell(f'input swipe {spot[0]} {spot[1]} {spot[0]} {spot[1]} 3000')
+        if wait_for(lambda: not ringing(), 4):
+            break
+    if not report('holding Stop silences it', not ringing(), attempt):
+        photo('would-not-stop')
+        diagnose()
+    report('it stays silent', quiet_for(15), f'phone clock {device_time():%H:%M:%S}')
+
+
+def snooze_then_stop(first_minute):
+    """Snooze in the very first minute, wait out the five minutes, then stop for good."""
+    spot = snooze_button()
+    set_clock(first_minute + timedelta(seconds=5))
+    if not report('Snooze button is there', spot):
+        return
+    tap(spot)
+    snoozed_at = device_time()
+    time.sleep(2)
+    report('Snooze silences it', not ringing())
+    report('it stays silent while snoozed', quiet_for(15), f'phone clock {device_time():%H:%M:%S}')
+    set_clock(snoozed_at + timedelta(minutes=5, seconds=-6))
+    report('it rings again after 5 minutes', wait_for(ringing, 30), f'phone clock {device_time():%H:%M:%S}')
+    again = expect_ring_screen('ring screen is back after the snooze')
+    if again:
+        hold_to_stop(again)
+
+
+# --- Scenarios -----------------------------------------------------------------------------
+
+def repeating():
+    """Weekday alarm, app closed, PIN lock."""
+    make_alarm()
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    photo('repeating')
+    if not spot:
+        return
+    tap(spot)
+    time.sleep(1.5)
+    report('a quick tap does not stop it', ringing())
+    # Stop within the first minute: the app must not start the same alarm again.
+    set_clock(MONDAY.replace(hour=7, second=5))
+    hold_to_stop(spot)
+    report('the lock screen is back', not any(node.get('package') == PACKAGE for node in screen()))
+
+
+def one_time():
+    """'Once' alarm, app closed, PIN lock."""
+    make_alarm(once=True)
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('ring screen shows for a one-time alarm')
+    photo('one-time')
+    if spot:
+        hold_to_stop(spot)
+
+
+def snooze_repeating():
+    """Phone in use: open a weekday alarm from its notification and snooze it straight away."""
+    make_alarm()
+    leave_app(kill=True)
+    ring_at(MONDAY.replace(hour=7))
+    open_from_notification()
+    if expect_ring_screen('tapping the notification shows the ring screen'):
+        snooze_then_stop(MONDAY.replace(hour=7))
+
+
+def phone_in_use():
+    """Phone in use: open a weekday alarm from its notification and stop it straight away."""
+    make_alarm()
+    leave_app(kill=True)
+    ring_at(MONDAY.replace(hour=7))
+    open_from_notification()
+    spot = expect_ring_screen('tapping the notification shows the ring screen')
+    if spot:
+        # WakeWord stays open after this, so its own clock must not start the same alarm again.
+        set_clock(MONDAY.replace(hour=7, second=5))
+        hold_to_stop(spot)
+
+
+def snooze_one_time():
+    """Snooze a 'Once' alarm that rang with the app still open in the background."""
+    make_alarm(once=True)
+    leave_app(kill=False)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    if expect_ring_screen('ring screen shows over the PIN lock'):
+        snooze_then_stop(MONDAY.replace(hour=7))
+
+
+def opened_late():
+    """Pop-up not allowed: the user opens WakeWord from its icon two minutes into the ring."""
+    make_alarm()
+    leave_app(kill=True)
+    shell(f'appops set {PACKAGE} USE_FULL_SCREEN_INTENT deny')
+    ring_at(MONDAY.replace(hour=7))
+    set_clock(MONDAY.replace(hour=7, minute=2, second=10))
+    open_app()
+    spot = expect_ring_screen('opening the app from its icon shows the ring screen')
+    if spot:
+        hold_to_stop(spot)
+
+
+def reopened_later():
+    """A ring opened the app; hours later it is reopened from Recents and must stay silent."""
+    make_alarm()
+    leave_app(kill=True)
+    screen_off(pin=False)
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('ring screen shows with the screen off')
+    if not spot:
+        return
+    hold_to_stop(spot)
+    shell('wm dismiss-keyguard')
+    time.sleep(1)
+    leave_app(kill=True)
+    set_clock(MONDAY.replace(hour=14))
+    shell('input keyevent 187')
+    time.sleep(3)
+    tap((WIDTH // 2, HEIGHT // 2 - 40))
+    if not wait_for(lambda: PACKAGE in top_activity(), 15):
+        print('Recents did not reopen it; using the icon instead')
+        open_app()
+    report('app is open again', wait_for(lambda: PACKAGE in top_activity(), 20))
+    report('reopening it at 2 PM does not ring', quiet_for(20), f'phone clock {device_time():%H:%M:%S}')
+
+
+def nap():
+    """Nap, snoozed once, with the app open in the background."""
+    start_app(MONDAY.replace(hour=13))
+    tap(scroll_to(id='nap-10'))
+    started = device_time()
+    time.sleep(2)
+    leave_app(kill=False)
+    screen_off()
+    ring_at(started + timedelta(minutes=10), 'nap rings after 10 minutes')
+    if expect_ring_screen('ring screen shows for the nap'):
+        snooze_then_stop(device_time().replace(second=0))
+
+
+def nap_closed():
+    """Nap with the app closed."""
+    start_app(MONDAY.replace(hour=13))
+    tap(scroll_to(id='nap-10'))
+    started = device_time()
+    time.sleep(2)
+    leave_app(kill=True)
+    screen_off()
+    ring_at(started + timedelta(minutes=10), 'nap rings after 10 minutes')
+    spot = expect_ring_screen('ring screen shows for the nap')
+    if spot:
+        hold_to_stop(spot)
+
+
+def gradual_wake():
+    """Glow, then surf, then the alarm, over the PIN lock."""
+    make_alarm(glow=10)
+    leave_app(kill=True)
+    screen_off()
+    set_clock(MONDAY.replace(hour=6, minute=49, second=52))
+    report('glow shows over the PIN lock', wait_for(lambda: 'SunriseGlowActivity' in top_activity(), 40), top_activity())
+    report('the glow does not ring', not ringing())
+    set_clock(MONDAY.replace(hour=6, minute=58))
+    time.sleep(4)
+    photo('glow')
+    players = [line for line in shell('dumpsys audio').splitlines() if 'AudioPlaybackConfiguration' in line and 'USAGE_ALARM' in line and 'state:started' in line]
+    report('soft surf is playing on the alarm channel', players)
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('ring screen replaces the glow')
+    photo('after-glow')
+    report('glow is closed', 'SunriseGlowActivity' not in shell('dumpsys activity activities'))
+    if spot:
+        hold_to_stop(spot)
+
+
+def reboot():
+    """Restart the phone, unlock it once, and the alarm still rings."""
+    make_alarm()
+    adb('reboot')
+    adb('wait-for-device', timeout=180)
+    booted = wait_for(lambda: shell('getprop sys.boot_completed').strip() == '1', 180, every=2)
+    adb('root')
+    adb('wait-for-device')
+    report('phone restarted', booted)
+    time.sleep(20)  # let Android deliver its "boot completed" message
+    shell('wm dismiss-keyguard')
+    now = device_time()
+    due = now.replace(hour=7, minute=0, second=0)
+    while due <= now + timedelta(minutes=1) or due.weekday() > 4:
+        due += timedelta(days=1)
+    screen_off(pin=False)
+    ring_at(due, 'alarm rings after a restart')
+    spot = expect_ring_screen('ring screen shows after a restart')
+    if spot:
+        hold_to_stop(spot)
+
+
+def small_phone():
+    """Small phone, larger text and the longest phrase: Stop must still be on the screen."""
+    resize(360, 640, font_scale=1.3)
+    make_alarm(phrase='Time to get up and get dressed, your first class is at nine')
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('Stop is fully visible')
+    photo('small-phone')
+    if spot:
+        hold_to_stop(spot)
+
+
+def force_stopped():
+    """Some phones force-stop swiped-away apps, which deletes their alarms. Reopening must restore them."""
+    make_alarm()
+    shell('input keyevent 3')
+    shell(f'am force-stop {PACKAGE}')
+    time.sleep(2)
+    print('after the force stop Android', 'still has the alarm' if armed() else 'has deleted the alarm')
+    open_app()
+    # Checked before the clock is moved, because moving it also makes Android re-arm alarms.
+    report('reopening the app gives the alarm back to Android', wait_for(armed, 25, every=2))
+    leave_app(kill=False)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7), 'alarm rings after a force stop, once the app was reopened')
+    spot = ringing() and expect_ring_screen('ring screen shows over the PIN lock')
+    if spot:
+        hold_to_stop(spot)
+
+
+SCENARIOS = {
+    'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
+    'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
+    'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
+    'gradual-wake': gradual_wake, 'reboot': reboot,
+}
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2 or sys.argv[1] not in SCENARIOS:
+        sys.exit(f"Usage: ring_check.py <{'|'.join(SCENARIOS)}>")
+    scenario = SCENARIOS[sys.argv[1]]
+    print(f'=== {sys.argv[1]}: {scenario.__doc__}')
+    prepare()
+    try:
+        scenario()
+    except Exception as error:  # a broken step is a failed check, with the evidence printed
+        report(f'scenario ran to the end ({error})', False)
+        diagnose()
+        photo('error')
+    failed = [name for name, ok in results if not ok]
+    print(f"=== {sys.argv[1]}: {len(results) - len(failed)} passed, {len(failed)} failed{': ' + '; '.join(failed) if failed else ''}")
+    sys.exit(1 if failed else 0)

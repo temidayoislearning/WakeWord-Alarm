@@ -37,6 +37,9 @@ export type NativeAlarmResult = {
   reason?: string;
 };
 
+/** What the phone is sounding right now, whatever the saved alarm list says. */
+export type RingingAlarm = { id: string; phrase: string };
+
 type WakeWordAlarmsNative = {
   scheduleAlarm(alarm: NativeAlarmInput): Promise<NativeAlarmResult>;
   cancelAlarm(id: string): Promise<void>;
@@ -45,6 +48,8 @@ type WakeWordAlarmsNative = {
   getAccentVoices?(): Promise<DeviceVoice[]>;
   snoozeAlarm(id: string, phrase: string, minutes?: number | null): Promise<boolean>;
   stopRinging(id: string): Promise<void>;
+  getRingingAlarm?(): Promise<RingingAlarm | null>;
+  restoreAlarms?(): Promise<void>;
   requestAlarmPermission(): Promise<boolean>;
   openAlarmSettings(): Promise<void>;
   getDismissedOneTimeAlarms?(): Promise<string[]>;
@@ -88,6 +93,18 @@ export async function cancelNativeAlarm(id: string) {
 export async function snoozeNativeAlarm(id: string, phrase: string, minutes = 5) {
   const module = getNativeModule();
   return module ? module.snoozeAlarm(id, phrase, minutes) : false;
+}
+
+/** Android: hand the saved alarms back to the phone, which forgets them after a force stop. */
+export async function restoreNativeAlarms(): Promise<void> {
+  const module = getNativeModule();
+  if (module?.restoreAlarms) await module.restoreAlarms();
+}
+
+/** Android only; null when nothing is sounding. */
+export async function getRingingAlarm(): Promise<RingingAlarm | null> {
+  const module = getNativeModule();
+  return module?.getRingingAlarm ? module.getRingingAlarm() : null;
 }
 
 export async function stopNativeRinging(id: string) {

@@ -75,7 +75,7 @@ export function HoldToStopButton({
       />
       <View style={styles.content} pointerEvents="none">
         <Feather name={icon} size={22} color={textColor} />
-        <Text style={[styles.text, { color: textColor }]}>{holding ? holdingLabel : label}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.3} style={[styles.text, { color: textColor }]}>{holding ? holdingLabel : label}</Text>
       </View>
     </Pressable>
   );
@@ -84,6 +84,6 @@ export function HoldToStopButton({
 const styles = StyleSheet.create({
   button: { width: '100%', height: 68, borderRadius: 22, overflow: 'hidden', justifyContent: 'center' },
   fill: { position: 'absolute', top: 0, bottom: 0, left: 0, opacity: 0.16 },
-  content: { flexDirection: 'row', gap: 11, alignItems: 'center', justifyContent: 'center' },
-  text: { fontFamily: 'Inter_700Bold', fontSize: 20 },
+  content: { flexDirection: 'row', gap: 11, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  text: { fontFamily: 'Inter_700Bold', fontSize: 20, flexShrink: 1 },
 });

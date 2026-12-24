@@ -1,9 +1,24 @@
 # Real-phone test log
 
-CI can compile WakeWord and confirm it opens in an emulator. It cannot show that
+CI builds WakeWord and rings real alarms on an Android emulator. It cannot show that
 an alarm actually wakes someone up, so check that on a real phone. Record every
 run here, including failures. A result counts only if it was heard or seen on a
 real phone.
+
+## Already checked on an emulator, for every build
+Android 15, app closed, phone locked with a PIN unless noted (`scripts/ring_check.py`):
+- A weekday alarm and a one-time alarm ring on time, and the ring screen appears over the lock.
+- A quick tap doesn't stop the alarm. Holding Stop does, and it stays stopped.
+- Snooze goes quiet, rings again 5 minutes later, and can then be stopped.
+- A nap rings, snoozes and stops, with the app open in the background and with it closed.
+- Gradual wake: the glow appears over the lock, the surf plays, then the alarm takes over.
+- Opening WakeWord from its icon while an alarm rings shows the ring screen.
+- Reopening WakeWord hours after an alarm doesn't ring it again.
+- The alarm still rings after a restart, and after a force stop once WakeWord is reopened.
+- On a small phone with large text and the longest phrase, Stop is still on the screen.
+
+So on your phone, look for what an emulator can't show: is the voice loud and clear, does
+your phone's battery saver let the alarm through overnight, and does an update keep your alarms?
 
 ## Before you start
 1. Compare the "Show signing certificate" SHA-256 from CI with the app already on the

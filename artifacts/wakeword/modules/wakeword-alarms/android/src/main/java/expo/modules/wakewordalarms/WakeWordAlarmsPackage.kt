@@ -33,28 +33,28 @@ internal object RingOverLockScreenListener : ReactActivityLifecycleListener {
   override fun onCreate(activity: Activity, savedInstanceState: Bundle?) {
     activityRef = WeakReference(activity)
     // Applied before the first frame, so a cold start from the alarm shows over the lock screen.
-    if (opensRingingAlarm(activity.intent)) applyRingOverLockScreen(activity, true)
+    if (opensRingingAlarm(activity, activity.intent)) applyRingOverLockScreen(activity, true)
   }
 
   override fun onNewIntent(intent: Intent): Boolean {
     val activity = activity ?: return false
-    if (opensRingingAlarm(intent)) activity.runOnUiThread { applyRingOverLockScreen(activity, true) }
+    if (opensRingingAlarm(activity, intent)) activity.runOnUiThread { applyRingOverLockScreen(activity, true) }
     return false
   }
 
   override fun onResume(activity: Activity) {
     activityRef = WeakReference(activity)
     // Safety net: never stay above the lock screen once nothing is ringing.
-    if (!requestedByApp && WakeWordAlarmAudioService.currentAlarmId == null) applyRingOverLockScreen(activity, false)
+    if (!requestedByApp && Ringing.current(activity) == null) applyRingOverLockScreen(activity, false)
   }
 
   override fun onDestroy(activity: Activity) {
     if (activityRef?.get() === activity) activityRef = null
   }
 
-  private fun opensRingingAlarm(intent: Intent?): Boolean {
+  private fun opensRingingAlarm(context: Context, intent: Intent?): Boolean {
     val alarmId = runCatching { intent?.data?.getQueryParameter("alarmId") }.getOrNull()
-    return !alarmId.isNullOrBlank() && WakeWordAlarmAudioService.currentAlarmId != null
+    return !alarmId.isNullOrBlank() && Ringing.current(context) != null
   }
 }
 

@@ -211,11 +211,20 @@ class WakeWordAlarmsModule : Module() {
       true
     }
 
+    AsyncFunction("restoreAlarms") {
+      appContext.reactContext?.let { restoreAlarms(it, graceMs = 2 * 60_000L) }
+    }
+
+    AsyncFunction("getRingingAlarm") {
+      appContext.reactContext?.let { Ringing.current(it) }
+    }
+
     AsyncFunction("stopRinging") { id: String ->
       val context = appContext.reactContext ?: return@AsyncFunction
       if (WakeWordAlarmAudioService.currentAlarmId == id) {
         context.stopService(Intent(context, WakeWordAlarmAudioService::class.java))
       }
+      Ringing.ended(context, id)
       val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
       manager.cancel(id.hashCode())
     }

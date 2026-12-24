@@ -6,6 +6,7 @@ import * as Speech from 'expo-speech';
 import { useAudioPlayer } from 'expo-audio';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Alert,
   Animated,
@@ -44,7 +45,7 @@ import { recordBedtime, recordRing, recordSnooze, recordStop } from '@/lib/sleep
 import { loadNap, NAP_ID, NAP_OPTIONS, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
-import { acknowledgeDismissedOneTimeAlarms, cancelNativeAlarm, getDismissedOneTimeAlarms, openNativeAlarmSettings, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
+import { acknowledgeDismissedOneTimeAlarms, cancelNativeAlarm, getDismissedOneTimeAlarms, getRingingAlarm, openNativeAlarmSettings, restoreNativeAlarms, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings, type RingingAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 type WakeAlarm = {
   id: string;
@@ -156,10 +157,24 @@ function formatDays(days: number[]) {
     .join(' · ');
 }
 
+/** The phone's "Remove animations" (Android) or "Reduce Motion" (iOS) setting. */
+function useReduceMotion() {
+  const [reduce, setReduce] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (current) setReduce(value); }).catch(() => undefined);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduce);
+    return () => { current = false; subscription.remove(); };
+  }, []);
+  return reduce;
+}
+
 function PulseMark({ color, iconColor }: { color: string; iconColor: string }) {
   const pulse = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
+    if (reduceMotion) return;
     const animation = Animated.loop(
       Animated.sequence([
         Animated.timing(pulse, {
@@ -176,7 +191,7 @@ function PulseMark({ color, iconColor }: { color: string; iconColor: string }) {
     );
     animation.start();
     return () => animation.stop();
-  }, [pulse]);
+  }, [pulse, reduceMotion]);
 
   return (
     <View style={styles.pulseWrap}>
@@ -214,7 +229,7 @@ export default function WakeWordHome() {
   const [nap, setNap] = useState<Nap | null>(null);
   const napRef = useRef<Nap | null>(null);
   const napRungRef = useRef(false);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   const [hour12, setHour12] = useState(7);
   const [minute, setMinute] = useState(0);
@@ -306,7 +321,12 @@ export default function WakeWordHome() {
   const speechTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const snoozeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const snoozeNotificationRef = useRef<string | null>(null);
-  const lastRungMinuteRef = useRef<Record<string, string>>({});
+  /** When each ring last began, so the in-app clock never repeats one Android already started. */
+  const ringStartedRef = useRef<Record<string, number>>({});
+  /** The ring just stopped or snoozed: ignore it while Android finishes going quiet. */
+  const ringEndedRef = useRef<{ id: string; at: number } | null>(null);
+  /** When the current check with the phone began; 0 when none is running. */
+  const checkingPhoneRef = useRef(0);
 
   alarmsRef.current = alarms;
   ringingRef.current = ringingAlarm;
@@ -358,7 +378,8 @@ export default function WakeWordHome() {
   }, []);
 
   useEffect(() => {
-    void loadAlarms();
+    // First give Android its alarms back: a force stop deletes them while the list still says ON.
+    void restoreNativeAlarms().catch(() => undefined).then(loadAlarms);
   }, [loadAlarms]);
 
   const persistAlarms = useCallback(async (next: WakeAlarm[]) => {
@@ -369,6 +390,8 @@ export default function WakeWordHome() {
   const startRinging = useCallback((alarm: WakeAlarm & { isTest?: boolean }) => {
     if (!alarm.enabled || ringingRef.current?.id === alarm.id || startingAlarmRef.current === alarm.id) return;
     startingAlarmRef.current = alarm.id;
+    ringStartedRef.current[alarm.id] = Date.now();
+    if (alarm.id === NAP_ID) napRungRef.current = true;
     void (async () => {
       const nativeStarted = Platform.OS === 'android'
         ? await startNativeAlarmAudio(alarm).catch(() => false)
@@ -437,12 +460,53 @@ export default function WakeWordHome() {
   };
 
   // A native alarm may be an alarm's weekend companion (<id>~weekend); ring it as that part.
-  const resolveRingAlarm = (id: string): WakeAlarm | undefined => {
+  const resolveRingAlarm = (id: string, evenIfOff = false): WakeAlarm | undefined => {
     if (id === NAP_ID) return napRef.current ? napRingAlarm(napRef.current) : undefined;
-    const base = alarmsRef.current.find((item) => item.id === baseAlarmId(withoutEarly(id)) && item.enabled);
+    const base = alarmsRef.current.find((item) => item.id === baseAlarmId(withoutEarly(id)) && (evenIfOff || item.enabled));
     if (base && isEarlyId(id)) return earlyRingAlarm(base);
     return base ? partForId(base, id) ?? base : undefined;
   };
+
+  // Android: whatever the phone is sounding gets the ring screen, because that is where Stop is.
+  // The saved alarms can't decide this: a one-time alarm is already switched off by the time the
+  // app opens. Nor can the link the app was opened with: Android may replay it hours later.
+  const ringAlarmFromPhone = ({ id, phrase: spoken }: RingingAlarm): WakeAlarm & { isTest?: boolean } => {
+    const isTest = id.startsWith('test-');
+    const at = new Date();
+    return {
+      // Even if no saved alarm matches (deleted, or the list can't be read), it must be stoppable.
+      ...(resolveRingAlarm(isTest ? id.slice('test-'.length) : id, true)
+        ?? { hour: at.getHours(), minute: at.getMinutes(), phrase: id === NAP_ID ? NAP_PHRASE : spoken, voiceMode: DEFAULT_VOICE, days: [], notificationIds: [] }),
+      id,
+      enabled: true,
+      ...(isTest ? { isTest } : {}),
+    };
+  };
+
+  const showWhatIsRinging = async () => {
+    // One check at a time, but an answer that never comes must not block the next one.
+    if (Platform.OS !== 'android' || Math.abs(Date.now() - checkingPhoneRef.current) < 5000) return;
+    checkingPhoneRef.current = Date.now();
+    try {
+      const sounding = await getRingingAlarm();
+      if (!sounding || sounding.id === ringingRef.current?.id || startingAlarmRef.current) return;
+      const ended = ringEndedRef.current;
+      if (ended?.id === sounding.id && Math.abs(Date.now() - ended.at) < 5000) return;
+      startRinging(ringAlarmFromPhone(sounding));
+    } catch {
+      // Asked again in two seconds.
+    } finally {
+      checkingPhoneRef.current = 0;
+    }
+  };
+
+  useEffect(() => {
+    if (!loaded || Platform.OS !== 'android') return;
+    void showWhatIsRinging();
+    const timer = setInterval(() => { if (AppState.currentState !== 'background') void showWhatIsRinging(); }, 2000);
+    const subscription = AppState.addEventListener('change', (state: AppStateStatus) => { if (state === 'active') void showWhatIsRinging(); });
+    return () => { clearInterval(timer); subscription.remove(); };
+  }, [loaded, startRinging]);
 
   useEffect(() => {
     if (!loaded || Platform.OS === 'web') return;
@@ -473,9 +537,9 @@ export default function WakeWordHome() {
   useEffect(() => {
     if (!loaded || Platform.OS === 'web') return;
     const handleAlarmUrl = (url: string | null) => {
-      if (!url) return;
-      const match = url.match(/[?&]alarmId=([^&]+)/);
+      const match = url?.match(/[?&]alarmId=([^&]+)/);
       if (!match) return;
+      if (Platform.OS === 'android') { void showWhatIsRinging(); return; }
       const alarm = resolveRingAlarm(decodeURIComponent(match[1]));
       if (alarm) startRinging(alarm);
     };
@@ -556,22 +620,21 @@ export default function WakeWordHome() {
     if (!loaded) return;
     const check = () => {
       const date = new Date();
+      // Already rung this minute, perhaps by Android, and perhaps stopped or snoozed since.
+      const rangJustNow = (id: string) => Math.abs(date.getTime() - (ringStartedRef.current[id] ?? 0)) < 90 * 1000;
       for (const ring of earlyRingsRef.current) {
         const id = earlyId(ring.alarmId);
         const late = date.getTime() - ring.at;
-        if (late < 0 || late > 60 * 1000 || lastRungMinuteRef.current[id] === String(ring.at)) continue;
-        lastRungMinuteRef.current[id] = String(ring.at);
+        if (late < 0 || late > 60 * 1000 || rangJustNow(id)) continue;
         const early = resolveRingAlarm(id);
         if (early) { startRinging(early); return; }
       }
       const day = (date.getDay() + 6) % 7;
-      const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}-${date.getHours()}-${date.getMinutes()}`;
       for (const alarm of alarmsRef.current.filter((item) => item.enabled).flatMap((item) => schedulingParts(item))) {
         if (ringingRef.current?.id === alarm.id) continue;
         if (alarm.hour !== date.getHours() || alarm.minute !== date.getMinutes()) continue;
         if (alarm.days.length > 0 && !alarm.days.includes(day)) continue;
-        if (lastRungMinuteRef.current[alarm.id] === key) continue;
-        lastRungMinuteRef.current[alarm.id] = key;
+        if (rangJustNow(alarm.id)) continue;
         startRinging(alarm);
         break;
       }
@@ -763,6 +826,7 @@ export default function WakeWordHome() {
   const stopAlarm = async () => {
     const alarm = ringingRef.current;
     if (!alarm) return;
+    ringEndedRef.current = { id: alarm.id, at: Date.now() };
     Speech.stop();
     audioPlayer.pause();
     await stopNativeRinging(alarm.id).catch(() => undefined);
@@ -797,7 +861,7 @@ export default function WakeWordHome() {
       await cancelNativeAlarm(earlyId(baseAlarmId(alarm.id))).catch(() => undefined);
       void refreshEarlyRings(alarmsRef.current, city).catch(() => undefined);
     }
-    if (alarm.days.length === 0) {
+    if (alarm.days.length === 0 && alarmsRef.current.some((item) => item.id === alarm.id)) {
       await cancelAlarmReminders(alarm).catch(() => undefined);
       const next = alarmsRef.current.map((item) =>
         item.id === alarm.id ? { ...item, enabled: false, notificationIds: [] } : item,
@@ -811,6 +875,7 @@ export default function WakeWordHome() {
   const snoozeAlarm = async () => {
     const alarm = ringingRef.current;
     if (!alarm || alarm.isTest) return;
+    ringEndedRef.current = { id: alarm.id, at: Date.now() };
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
     Speech.stop();
     audioPlayer.pause();
@@ -847,6 +912,8 @@ export default function WakeWordHome() {
       // The foreground timer below still handles snooze if notification access is unavailable.
     }
 
+    // Android rings the snooze itself, and the ring screen follows what the phone is sounding.
+    if (nativeSnoozeScheduled && Platform.OS === 'android') return;
     snoozeTimeoutRef.current = setTimeout(() => {
       const latest = resolveRingAlarm(alarm.id);
       if (latest) startRinging(latest);
@@ -883,8 +950,14 @@ export default function WakeWordHome() {
   const snoozeUntil = new Date(now.getTime() + ringSnoozeMinutes * 60000);
   const snoozeUntilLabel = formatClock(snoozeUntil.getHours(), snoozeUntil.getMinutes());
   const greeting = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  const headerTop = Platform.OS === 'web' ? Math.max(insets.top, 67) : 0;
+  const headerTop = Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
   const footerInset = Platform.OS === 'web' ? 34 : insets.bottom;
+  // How much the ring screen can show. Whatever the size, Snooze and Stop stay on it.
+  const ringRoom = windowHeight - headerTop - footerInset;
+  const ringCompact = ringRoom < 760;
+  const ringTight = ringRoom < 620;
+  const ringPhraseLength = ringingAlarm?.phrase.length ?? 0;
+  const ringPhraseSize = ringPhraseLength > 40 ? styles.ringPhraseLong : ringPhraseLength > 24 ? styles.ringPhraseMedium : null;
 
   const nextAlarm = alarms
     .filter((alarm) => alarm.enabled)
@@ -1657,7 +1730,7 @@ export default function WakeWordHome() {
       ) : null}
 
       {ringingAlarm ? (
-        <View style={[styles.ringingScreen, { backgroundColor: colors.ringBackground, paddingTop: headerTop + 20, paddingBottom: footerInset + 20 }]}>
+        <View style={[styles.ringingScreen, { backgroundColor: colors.ringBackground, paddingTop: headerTop + (ringTight ? 10 : 20), paddingBottom: footerInset + (ringTight ? 10 : 20) }]}>
           <LinearGradient
             pointerEvents="none"
             colors={[colors.ringBackground, colors.ringBackground, colors.ringSurface]}
@@ -1675,27 +1748,29 @@ export default function WakeWordHome() {
             </View>
           </View>
 
-          <View style={styles.ringCenter}>
-            <PulseMark color={colors.ringAccent} iconColor={colors.ringAccentForeground} />
-            <Text style={[styles.ringKicker, { color: colors.ringAccent }]}>{timeGreeting(now.getHours()).toUpperCase()}</Text>
-            <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit style={[styles.ringTime, { color: colors.ringText }]}>
+          {/* Only this middle part gives way, by scrolling, when a phrase is long or text is large.
+              Snooze and Stop below it must never be pushed off the screen. */}
+          <ScrollView style={styles.ringMiddle} contentContainerStyle={styles.ringCenter} showsVerticalScrollIndicator={false}>
+            {ringCompact ? null : <PulseMark color={colors.ringAccent} iconColor={colors.ringAccentForeground} />}
+            <Text maxFontSizeMultiplier={1.3} style={[styles.ringKicker, { color: colors.ringAccent }]}>{timeGreeting(now.getHours()).toUpperCase()}</Text>
+            <Text accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1} style={[styles.ringTime, { color: colors.ringText }]}>
               {now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
             </Text>
-            <Text style={[styles.ringDate, { color: colors.ringMuted }]}>
+            <Text maxFontSizeMultiplier={1.3} style={[styles.ringDate, { color: colors.ringMuted }]}>
               {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
             </Text>
-            <View style={[styles.ringPhraseCard, { backgroundColor: colors.ringSurface, borderColor: colors.ringOutline }]}>
-              <Text accessibilityLiveRegion="polite" style={[styles.ringPhrase, { color: colors.ringText }]}>“{ringingAlarm.phrase}”</Text>
-              {isEarlyId(ringingAlarm.id) ? <Text testID="ring-early" style={[styles.ringWeather, { color: colors.ringText }]}>Extra ring for rain or snow. Your {formatClock(ringingAlarm.hour, ringingAlarm.minute)} alarm is still on.</Text> : null}
-              {ringWeather ? <Text testID="ring-weather" style={[styles.ringWeather, { color: colors.ringText }]}>{ringWeather}</Text> : null}
+            <View style={[styles.ringPhraseCard, ringCompact && styles.ringPhraseCardCompact, { backgroundColor: colors.ringSurface, borderColor: colors.ringOutline }]}>
+              <Text accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3} style={[styles.ringPhrase, ringPhraseSize, { color: colors.ringText }]}>“{ringingAlarm.phrase}”</Text>
+              {isEarlyId(ringingAlarm.id) ? <Text testID="ring-early" maxFontSizeMultiplier={1.3} style={[styles.ringWeather, { color: colors.ringText }]}>Extra ring for rain or snow. Your {formatClock(ringingAlarm.hour, ringingAlarm.minute)} alarm is still on.</Text> : null}
+              {ringWeather ? <Text testID="ring-weather" maxFontSizeMultiplier={1.3} style={[styles.ringWeather, { color: colors.ringText }]}>{ringWeather}</Text> : null}
               <View style={styles.speakingLine}>
                 <Ionicons name={ringingAlarm.recordingUri ? 'mic' : 'volume-medium'} size={14} color={colors.ringAccent} />
-                <Text style={[styles.speakingText, { color: colors.ringMuted }]}>
+                <Text maxFontSizeMultiplier={1.3} style={[styles.speakingText, { color: colors.ringMuted }]}>
                   {ringingAlarm.recordingUri ? 'Your recording · repeating' : `${getVoiceMode(ringingAlarm.voiceMode).label} voice · repeating`}
                 </Text>
               </View>
             </View>
-          </View>
+          </ScrollView>
 
           <View style={styles.ringActions}>
             {ringingAlarm.isTest ? null : (
@@ -1710,8 +1785,8 @@ export default function WakeWordHome() {
                 ]}
               >
                 <Feather name="clock" size={19} color={colors.ringText} />
-                <Text style={[styles.snoozeText, { color: colors.ringText }]}>Snooze {ringSnoozeMinutes} min</Text>
-                <Text style={[styles.snoozeUntil, { color: colors.ringMuted }]}>
+                <Text maxFontSizeMultiplier={1.3} style={[styles.snoozeText, { color: colors.ringText }]}>Snooze {ringSnoozeMinutes} min</Text>
+                <Text maxFontSizeMultiplier={1.3} style={[styles.snoozeUntil, { color: colors.ringMuted }]}>
                   until {snoozeUntilLabel}
                 </Text>
               </Pressable>
@@ -1726,11 +1801,13 @@ export default function WakeWordHome() {
               textColor={colors.ringAccentForeground}
               onComplete={() => void stopAlarm()}
             />
-            <Text style={[styles.ringFootnote, { color: colors.ringMuted }]}>
-              {ringingAlarm.isTest
-                ? 'This is how your alarm will sound. Hold the button to end it; your saved alarms are not changed.'
-                : 'Hold the button for a moment to stop. A quick tap won’t switch it off.'}
-            </Text>
+            {ringTight ? null : (
+              <Text maxFontSizeMultiplier={1.3} style={[styles.ringFootnote, { color: colors.ringMuted }]}>
+                {ringingAlarm.isTest
+                  ? 'This is how your alarm will sound. Hold the button to end it; your saved alarms are not changed.'
+                  : 'Hold the button for a moment to stop. A quick tap won’t switch it off.'}
+              </Text>
+            )}
           </View>
         </View>
       ) : null}
@@ -1862,19 +1939,23 @@ const styles = StyleSheet.create({
   deleteButton: { paddingHorizontal: 12, paddingVertical: 8 },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 22 },
   footerText: { fontFamily: 'Inter_400Regular', fontSize: 10 },
-  ringingScreen: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, paddingHorizontal: 25, justifyContent: 'space-between' },
+  ringingScreen: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 10, paddingHorizontal: 25 },
   ringTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   ringBrandMark: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   ringBrand: { fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 1.4 },
   ringLive: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 6 },
   ringLiveText: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1.1 },
-  ringCenter: { alignItems: 'center', paddingTop: 8, paddingBottom: 12 },
+  ringMiddle: { flex: 1 },
+  ringCenter: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 8, paddingBottom: 16 },
   pulseWrap: { width: 112, height: 112, alignItems: 'center', justifyContent: 'center', marginBottom: 22 },
   pulseHalo: { position: 'absolute', width: 80, height: 80, borderRadius: 40, borderWidth: 2 },
   pulseCore: { width: 70, height: 70, borderRadius: 35, alignItems: 'center', justifyContent: 'center' },
   ringKicker: { fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 2 },
   ringTime: { fontFamily: 'Inter_700Bold', fontSize: 76, letterSpacing: -3, lineHeight: 84, marginTop: 4, fontVariant: ['tabular-nums'] },
   ringPhraseCard: { width: '100%', borderRadius: 26, borderWidth: 1, alignItems: 'center', paddingVertical: 24, paddingHorizontal: 22, marginTop: 26 },
+  ringPhraseCardCompact: { paddingVertical: 16, marginTop: 16 },
+  ringPhraseMedium: { fontSize: 27, lineHeight: 34 },
+  ringPhraseLong: { fontSize: 23, lineHeight: 30 },
   ringWeather: { fontFamily: 'Inter_500Medium', fontSize: 16, textAlign: 'center', marginTop: 12 },
   ringPhrase: { fontFamily: 'Inter_700Bold', fontSize: 30, lineHeight: 38, letterSpacing: -0.6, textAlign: 'center' },
   speakingLine: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 16 },

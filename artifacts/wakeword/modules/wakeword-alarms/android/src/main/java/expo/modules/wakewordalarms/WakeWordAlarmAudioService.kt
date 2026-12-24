@@ -26,6 +26,7 @@ class WakeWordAlarmAudioService : Service() {
   companion object {
     private const val RAMP_START = 0.2f
     @Volatile var currentAlarmId: String? = null
+    @Volatile var currentPhrase: String = "Wake up"
   }
 
   private val handler = Handler(Looper.getMainLooper())
@@ -57,6 +58,7 @@ class WakeWordAlarmAudioService : Service() {
     currentAlarmId = id
     active = true
     phrase = intent.getStringExtra("phrase") ?: "Wake up"
+    currentPhrase = phrase
     val mode = intent.getStringExtra("voiceMode") ?: "focused"
     val uri = intent.getStringExtra("recordingUri")
     val voiceId = intent.getStringExtra("voiceId")
