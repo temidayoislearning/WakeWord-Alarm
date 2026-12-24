@@ -49,7 +49,7 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
     }.getOrNull()
     if (isGlowId(id)) {
       // A sunrise glow is silent and never rings: it only lights the screen before the alarm.
-      runCatching { startSunriseGlow(context, id, settings?.optInt("glowMinutes", 20) ?: 20) }
+      runCatching { startSunriseGlow(context, id, settings?.optInt("glowMinutes", 20) ?: 20, settings?.optBoolean("glowSound", false) ?: false) }
       return
     }
     try {

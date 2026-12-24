@@ -37,11 +37,15 @@ class SunriseGlowActivity : Activity() {
     @Volatile private var current: WeakReference<SunriseGlowActivity>? = null
     private const val EXTRA_ALARM_AT = "alarmAt"
     private const val EXTRA_DURATION = "durationMs"
+    private const val EXTRA_SOUND = "withSound"
+    /** Soft surf covers the last half of the glow, at most the last 10 minutes. */
+    private const val MAX_SOUND_MS = 10 * 60_000L
 
-    fun intent(context: Context, alarmAt: Long, durationMs: Long): Intent =
+    fun intent(context: Context, alarmAt: Long, durationMs: Long, withSound: Boolean = false): Intent =
       Intent(context, SunriseGlowActivity::class.java).apply {
         putExtra(EXTRA_ALARM_AT, alarmAt)
         putExtra(EXTRA_DURATION, durationMs)
+        putExtra(EXTRA_SOUND, withSound)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
       }
 
@@ -77,6 +81,8 @@ class SunriseGlowActivity : Activity() {
   private lateinit var label: TextView
   private var alarmAt = 0L
   private var durationMs = 1L
+  private var withSound = false
+  private var surf: SoftSurf? = null
 
   private val tick = object : Runnable {
     override fun run() {
@@ -106,7 +112,7 @@ class SunriseGlowActivity : Activity() {
       textSize = 15f
       gravity = Gravity.CENTER
       setPadding(48, 0, 48, 96)
-      text = "Sunrise · alarm at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(alarmAt))}\nTap to close the glow. Your alarm stays on."
+      text = "Waking you gently · alarm at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(alarmAt))}\nTap to close the glow. Your alarm stays on."
     }
     val root = FrameLayout(this).apply {
       this.background = this@SunriseGlowActivity.background
@@ -119,11 +125,19 @@ class SunriseGlowActivity : Activity() {
     render(((System.currentTimeMillis() - (alarmAt - durationMs)).toFloat() / durationMs).coerceIn(0f, 1f))
     setContentView(root)
     current = WeakReference(this)
+    startSoundIfWanted()
+  }
+
+  private fun startSoundIfWanted() {
+    if (!withSound || surf != null) return
+    val soundMs = minOf(durationMs / 2, MAX_SOUND_MS)
+    surf = SoftSurf(alarmAt - soundMs, alarmAt).also { it.start() }
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     readExtras(intent)
+    startSoundIfWanted()
   }
 
   override fun onResume() {
@@ -138,6 +152,8 @@ class SunriseGlowActivity : Activity() {
   }
 
   override fun onDestroy() {
+    surf?.stop()
+    surf = null
     handler.removeCallbacksAndMessages(null)
     if (current?.get() === this) current = null
     super.onDestroy()
@@ -146,6 +162,7 @@ class SunriseGlowActivity : Activity() {
   private fun readExtras(source: Intent?) {
     durationMs = (source?.getLongExtra(EXTRA_DURATION, 0L) ?: 0L).coerceAtLeast(60_000L)
     alarmAt = source?.getLongExtra(EXTRA_ALARM_AT, 0L)?.takeIf { it > 0 } ?: (System.currentTimeMillis() + durationMs)
+    withSound = source?.getBooleanExtra(EXTRA_SOUND, false) ?: false
   }
 
   private fun render(progress: Float) {
@@ -163,7 +180,7 @@ internal fun isGlowId(id: String) = id.endsWith("~glow")
 private fun glowNotificationId(partId: String) = ("glow-$partId").hashCode()
 
 /** Starts the glow for the alarm part this glow belongs to, via a silent full-screen notification. */
-internal fun startSunriseGlow(context: Context, glowId: String, glowMinutes: Int) {
+internal fun startSunriseGlow(context: Context, glowId: String, glowMinutes: Int, withSound: Boolean = false) {
   val minutes = glowMinutes.coerceIn(1, 60)
   val durationMs = minutes * 60_000L
   val now = System.currentTimeMillis()
@@ -180,7 +197,7 @@ internal fun startSunriseGlow(context: Context, glowId: String, glowMinutes: Int
   }
   val open = PendingIntent.getActivity(
     context, glowNotificationId(glowId.removeSuffix("~glow")),
-    SunriseGlowActivity.intent(context, alarmAt, durationMs),
+    SunriseGlowActivity.intent(context, alarmAt, durationMs, withSound),
     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
   )
   val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, channelId) else Notification.Builder(context)

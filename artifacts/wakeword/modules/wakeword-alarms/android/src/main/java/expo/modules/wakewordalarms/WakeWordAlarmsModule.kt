@@ -34,7 +34,7 @@ class WakeWordAlarmsModule : Module() {
       val voiceId = input["voiceId"] as? String ?: ""
       val voiceLanguage = input["voiceLanguage"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).put("glowMinutes", ((input["glowMinutes"] as? Number)?.toInt() ?: 0).coerceIn(0, 60)).toString()).apply()
+        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).put("glowMinutes", ((input["glowMinutes"] as? Number)?.toInt() ?: 0).coerceIn(0, 60)).put("glowSound", input["glowSound"] as? Boolean ?: false).toString()).apply()
       persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
       val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
       if (!allowed) {

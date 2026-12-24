@@ -59,6 +59,8 @@ type WakeAlarm = {
   rampSeconds?: number;
   /** Minutes of silent sunrise glow before the alarm (Android); 0 or missing = off. */
   glowMinutes?: number;
+  /** Gradual wake: soft surf fades in during the last part of the glow (Android). */
+  glowSound?: boolean;
   /** Ring this many minutes later on Saturday and Sunday. 0 or missing = off. */
   sleepInMinutes?: number;
   enabled: boolean;
@@ -220,6 +222,7 @@ export default function WakeWordHome() {
   const [snoozeMinutes, setSnoozeMinutes] = useState(5);
   const [rampSeconds, setRampSeconds] = useState(0);
   const [glowMinutes, setGlowMinutes] = useState(0);
+  const [glowSound, setGlowSound] = useState(true);
   const [sleepInMinutes, setSleepInMinutes] = useState(0);
   const [bedtimeHours, setBedtimeHours] = useState<number | null>(null);
   const [bedtimeBlocked, setBedtimeBlocked] = useState(false);
@@ -577,6 +580,7 @@ export default function WakeWordHome() {
         snoozeMinutes,
         rampSeconds,
         glowMinutes,
+        glowSound,
         sleepInMinutes: hasWeekend(days) ? sleepInMinutes : 0,
         enabled: true,
         notificationIds: [],
@@ -641,6 +645,7 @@ export default function WakeWordHome() {
     setSnoozeMinutes(alarm.snoozeMinutes ?? 5);
     setRampSeconds(alarm.rampSeconds ?? 0);
     setGlowMinutes(alarm.glowMinutes ?? 0);
+    setGlowSound(alarm.glowSound ?? false);
     setSleepInMinutes(alarm.sleepInMinutes ?? 0);
     void Haptics.selectionAsync().catch(() => undefined);
     // The form sits below the alarm list, so bring it into view.
@@ -931,7 +936,7 @@ export default function WakeWordHome() {
                         </Text>
                         <View style={styles.alarmMeta}>
                           <Feather name="repeat" size={12} color={colors.mutedForeground} />
-                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}{alarm.sleepInMinutes && hasWeekend(alarm.days) ? ` · weekends ${formatSleepIn(alarm.sleepInMinutes)}` : ''}{alarm.glowMinutes && Platform.OS !== 'ios' ? ` · sunrise ${alarm.glowMinutes} min` : ''}</Text>
+                          <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}{alarm.sleepInMinutes && hasWeekend(alarm.days) ? ` · weekends ${formatSleepIn(alarm.sleepInMinutes)}` : ''}{alarm.glowMinutes && Platform.OS !== 'ios' ? ` · gradual wake ${alarm.glowMinutes} min` : ''}</Text>
                           <View style={styles.metaDot} />
                           <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>
                             {getVoiceMode(alarm.voiceMode).label} voice
@@ -1373,7 +1378,7 @@ export default function WakeWordHome() {
                   <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
                     <Feather name="sunrise" size={15} color={colors.primary} />
                   </View>
-                  <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Sunrise glow</Text>
+                  <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Gradual wake</Text>
                   <Text style={[styles.optionalText, { color: colors.mutedForeground }]}>{glowMinutes ? `${glowMinutes} min before` : 'Off'}</Text>
                 </View>
                 <View style={styles.dayQuickActions} accessibilityRole="radiogroup">
@@ -1382,9 +1387,14 @@ export default function WakeWordHome() {
                       key={value}
                       accessibilityRole="radio"
                       accessibilityState={{ selected: glowMinutes === value }}
-                      accessibilityLabel={value === 0 ? 'No sunrise glow' : `Start a sunrise glow ${value} minutes before the alarm`}
+                      accessibilityLabel={value === 0 ? 'No gradual wake' : `Start waking you gradually ${value} minutes before the alarm`}
                       testID={`glow-${value}`}
-                      onPress={() => { setGlowMinutes(value); void Haptics.selectionAsync().catch(() => undefined); }}
+                      onPress={() => {
+                        // Turning gradual wake on also eases the alarm in, so nothing jumps to full volume.
+                        if (value > 0 && glowMinutes === 0 && rampSeconds === 0) setRampSeconds(60);
+                        setGlowMinutes(value);
+                        void Haptics.selectionAsync().catch(() => undefined);
+                      }}
                       style={[styles.quickDayButton, styles.snoozeChoice, {
                         backgroundColor: glowMinutes === value ? colors.accent : colors.card,
                         borderColor: glowMinutes === value ? colors.primary : colors.border,
@@ -1394,10 +1404,25 @@ export default function WakeWordHome() {
                     </Pressable>
                   ))}
                 </View>
+                {glowMinutes > 0 ? (
+                  <Pressable
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: glowSound }}
+                    accessibilityLabel="Soft surf sound before the alarm"
+                    testID="glow-sound"
+                    onPress={() => { setGlowSound(!glowSound); void Haptics.selectionAsync().catch(() => undefined); }}
+                    style={styles.glowSoundRow}
+                  >
+                    <View style={[styles.glowSoundBox, { borderColor: glowSound ? colors.primary : colors.border, backgroundColor: glowSound ? colors.primary : 'transparent' }]}>
+                      {glowSound ? <Feather name="check" size={13} color={colors.primaryForeground} /> : null}
+                    </View>
+                    <Text style={[styles.glowSoundText, { color: colors.foreground }]}>Soft surf sound in the last {Math.min(glowMinutes / 2, 10)} min</Text>
+                  </Pressable>
+                ) : null}
                 <Text style={[styles.fieldHelp, { color: colors.mutedForeground }]}>
                   {glowMinutes === 0
-                    ? 'The screen stays dark until the alarm rings.'
-                    : `${glowMinutes} minutes before, the screen silently fades from dark red to warm light and slowly brightens. Leave the phone face up where you can see it. Tap the glow to close it; the alarm stays on. Uses some battery.`}
+                    ? 'Off: the alarm starts at its set time.'
+                    : `From ${glowMinutes} minutes before, the screen glows from dark red to warm light${glowSound ? `, then soft surf fades in from silence for the last ${Math.min(glowMinutes / 2, 10)} minutes` : ''}. Your voice alarm then rings at the set time${rampSeconds ? ', easing in' : ''}. Leave the phone face up where you can see it. Tap the glow to stop it early; the alarm stays on. WakeWord doesn't track sleep stages: this simply wakes you slowly.`}
                 </Text>
               </View>
             ) : null}
@@ -1504,6 +1529,7 @@ export default function WakeWordHome() {
                   setSnoozeMinutes(5);
                   setRampSeconds(0);
                   setGlowMinutes(0);
+                  setGlowSound(true);
                   setSleepInMinutes(0);
                   setHour12(7);
                   setMinute(0);
@@ -1683,6 +1709,9 @@ const styles = StyleSheet.create({
   formSection: { marginBottom: 22 },
   napCard: { marginTop: 14, marginBottom: 8 },
   napActive: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  glowSoundRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
+  glowSoundBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  glowSoundText: { fontFamily: 'Inter_500Medium', fontSize: 13 },
   napChoices: { flexWrap: 'wrap', rowGap: 8 },
   napChoice: { width: '31.5%', alignItems: 'center', borderWidth: 1, paddingVertical: 9 },
   napEnds: { fontFamily: 'Inter_600SemiBold', fontSize: 15, flexShrink: 1 },

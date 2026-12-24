@@ -87,6 +87,9 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T40 | Test rings and naps aren't counted | Use Test on an alarm and take a nap: neither appears in Recent mornings | ⬜ | |
 | T41 | Bedtime routine ticks and resets | Tick some steps in the evening, close and reopen the app: ticks are kept. The next evening (after noon) all ticks are cleared, your steps are kept | ⬜ | |
 | T42 | Routine edit and night clock | Edit: add and remove a step. Tick everything: 'All done. Open the night clock' opens the night clock | ⬜ | |
+| T43 | Gradual wake sound fades in | Alarm 25 min ahead, Gradual wake 20 min with Soft surf on, phone locked face up: glow starts at 20 min before, surf starts from silence about 10 min before and is clearly audible but soft by alarm time; no clicks | ⬜ | |
+| T44 | Alarm takes over from the surf | At the alarm time the surf and glow stop and the voice alarm rings, easing in over about a minute | ⬜ | |
+| T45 | Tap stops gradual wake early | Tap the glow during the surf: light and sound stop, the alarm still rings on time | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

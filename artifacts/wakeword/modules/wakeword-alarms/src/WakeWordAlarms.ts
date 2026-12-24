@@ -15,6 +15,7 @@ export type NativeAlarmInput = {
   snoozeMinutes?: number;
   rampSeconds?: number;
   glowMinutes?: number;
+  glowSound?: boolean;
 };
 
 export type DeviceVoice = {
