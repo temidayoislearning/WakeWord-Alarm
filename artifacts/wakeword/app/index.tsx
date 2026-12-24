@@ -35,6 +35,8 @@ import { SLEEP_IN_OPTIONS, baseAlarmId, formatSleepIn, hasWeekend, partForId, sc
 import { GLOW_OPTIONS } from '@/lib/sunriseGlow';
 import { NightClock } from '@/components/NightClock';
 import { WindDownCard } from '@/components/WindDownCard';
+import { SleepStats } from '@/components/SleepStats';
+import { recordBedtime, recordRing, recordSnooze, recordStop } from '@/lib/sleepLog';
 import { loadNap, NAP_ID, NAP_OPTIONS, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
@@ -198,6 +200,7 @@ export default function WakeWordHome() {
   const [saving, setSaving] = useState(false);
   const [now, setNow] = useState(new Date());
   const [nightClockOpen, setNightClockOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [nap, setNap] = useState<Nap | null>(null);
   const napRef = useRef<Nap | null>(null);
   const napRungRef = useRef(false);
@@ -330,6 +333,8 @@ export default function WakeWordHome() {
       setNativeVoiceActive(nativeStarted);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
       setRingingAlarm(alarm);
+      // Morning history for the stats screen; test rings and naps aren't mornings.
+      if (!alarm.isTest && alarm.id !== NAP_ID) void recordRing(alarm.id);
       startingAlarmRef.current = null;
     })();
   }, []);
@@ -718,6 +723,7 @@ export default function WakeWordHome() {
       setRingingAlarm(null);
       return;
     }
+    void recordStop(alarm.id);
     if (alarm.days.length === 0) {
       await cancelAlarmReminders(alarm).catch(() => undefined);
       const next = alarmsRef.current.map((item) =>
@@ -740,6 +746,7 @@ export default function WakeWordHome() {
     setNativeVoiceActive(false);
     setRingingAlarm(null);
 
+    if (alarm.id !== NAP_ID) void recordSnooze(alarm.id);
     const wakeAt = Date.now() + (alarm.snoozeMinutes ?? 5) * 60 * 1000;
     await stopNativeRinging(alarm.id).catch(() => undefined);
     const nativeSnoozeScheduled = await snoozeNativeAlarm(alarm.id, alarm.phrase, alarm.snoozeMinutes ?? 5).catch(() => false);
@@ -1046,8 +1053,12 @@ export default function WakeWordHome() {
                   </>
                 ) : null}
               </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Your mornings: wake-up stats" testID="stats-button"
+                onPress={() => setStatsOpen(true)} style={[styles.themeButton, { backgroundColor: colors.accent }]}>
+                <Feather name="bar-chart-2" size={16} color={colors.primary} />
+              </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="Night clock" testID="night-clock-button"
-                onPress={() => setNightClockOpen(true)} style={[styles.themeButton, { backgroundColor: colors.accent }]}>
+                onPress={() => { setNightClockOpen(true); void recordBedtime(); }} style={[styles.themeButton, { backgroundColor: colors.accent }]}>
                 <Feather name="moon" size={16} color={colors.primary} />
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="Colour theme" accessibilityState={{ expanded: themeOpen }} testID="theme-button"
@@ -1519,6 +1530,8 @@ export default function WakeWordHome() {
           </ScrollView>
         )}
       </SafeAreaView>
+
+      {statsOpen && !ringingAlarm ? <SleepStats onClose={() => setStatsOpen(false)} /> : null}
 
       {nightClockOpen && !ringingAlarm ? (
         <NightClock

@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useColors } from '@/hooks/useColors';
+import { recordBedtime } from '@/lib/sleepLog';
 import {
   loadWindDownChoice,
   saveWindDownChoice,
@@ -71,6 +72,7 @@ export function WindDownCard({ alarmRinging }: Props) {
       } catch {}
     }
     setPlaying({ endsAt });
+    void recordBedtime();
     void Haptics.selectionAsync().catch(() => undefined);
   }, [stop]);
 

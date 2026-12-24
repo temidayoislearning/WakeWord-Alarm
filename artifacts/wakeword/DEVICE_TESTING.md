@@ -82,6 +82,9 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T35 | Wind-down keeps playing when locked | Play Rain with a 15 min timer, lock the phone and wait 10 min: still playing (Android shows a media notification) | ⬜ | |
 | T36 | Wind-down fades and stops on time | At the end of the timer it fades out over about a minute and stops, without the app open | ⬜ | |
 | T37 | Alarm wins over wind-down | Start sounds, then let a nap or alarm ring: the sound stops and the alarm is heard; after Stop the sound doesn't resume | ⬜ | |
+| T38 | A real morning is recorded | Let an alarm ring, snooze once, then Stop: the stats screen shows that morning with 1 snooze and the right 'Up at' time | ⬜ | |
+| T39 | Time in bed appears | Open the night clock (or start wind-down) at bedtime, then stop the alarm next morning: 'In bed' shows a plausible duration | ⬜ | |
+| T40 | Test rings and naps aren't counted | Use Test on an alarm and take a nap: neither appears in Recent mornings | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)
