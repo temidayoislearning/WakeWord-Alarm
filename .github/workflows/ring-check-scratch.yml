@@ -1,0 +1,48 @@
+name: Ring check (temporary)
+
+on:
+  push:
+    branches: [claude/ring-check]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  weather:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node live-weather.js
+  ring:
+    name: ${{ matrix.scenario }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [repeating, one-time, snooze-repeating, snooze-one-time, opened-late, reopened-later, nap, nap-closed, gradual-wake, reboot]
+    env:
+      RING_PHOTOS_IN_LOG: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: WakeWord-Android-preview
+          run-id: 51502462022
+          github-token: ${{ github.token }}
+          path: preview
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install preview/app-release.apk
+            python3 artifacts/wakeword/scripts/ring_check.py ${{ matrix.scenario }}
