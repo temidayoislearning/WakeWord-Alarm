@@ -13,6 +13,7 @@ What it can't tell you: how the voice sounds, or whether a real phone's battery 
 import base64
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -22,6 +23,9 @@ from datetime import datetime, timedelta
 PACKAGE = 'com.temidayoislearning.wakeword'
 PIN = '1234'
 MONDAY = datetime(2027, 1, 4)
+WIDTH, HEIGHT = 412, 892  # a typical phone, in dp; resize() changes it
+NAV_BAR = 48
+STOP_COLOUR = (200, 180, 255)  # the default theme's accent, which only the ring screen draws this wide
 results = []
 
 
@@ -54,7 +58,7 @@ def find(nodes, id=None, text=None):
         if (id and node.get('resource-id') == id) or (text and (node.get('text') or '').lower() == text.lower()):
             left, top, right, bottom = map(int, re.findall(r'-?\d+', node.get('bounds')))
             x, y = (left + right) // 2, (top + bottom) // 2
-            if bottom - top > 8 and 30 < y < 588:
+            if bottom - top > 8 and 30 < y < HEIGHT - NAV_BAR - 4:
                 return x, y
     return None
 
@@ -69,9 +73,38 @@ def scroll_to(id=None, text=None, swipes=30):
         spot = find(screen(), id, text)
         if spot:
             return spot
-        shell('input swipe 160 520 160 220 600')
+        shell(f'input swipe {WIDTH // 2} {int(HEIGHT * .8)} {WIDTH // 2} {int(HEIGHT * .4)} 600')
         time.sleep(0.5)
     raise RuntimeError(f'Could not find {id or text!r} by scrolling')
+
+
+def stop_button():
+    """Centre of the Stop button as actually drawn, or None unless all of it can be seen.
+
+    Reads the picture rather than the element list: the ring screen's animation can keep Android
+    from describing it, and a button pushed off the bottom would still be listed.
+    """
+    raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout
+    if len(raw) < 16:
+        return None
+    width, height = struct.unpack('<II', raw[:8])
+    pixels = raw[len(raw) - width * height * 4:]
+    columns = range(40, width - 40, 4)
+    best = run = 0
+    bottom = 0
+    for y in range(height):
+        start = y * width * 4
+        hits = sum(all(abs(pixels[start + x * 4 + c] - STOP_COLOUR[c]) < 16 for c in range(3)) for x in columns)
+        run = run + 1 if hits > len(columns) * 0.6 else 0
+        if run > best:
+            best, bottom = run, y
+    return (width // 2, bottom - best // 2) if best >= 60 else None
+
+
+def snooze_button():
+    listed = find(screen(), id='snooze-alarm')
+    stop = stop_button()
+    return listed or (stop and (stop[0], stop[1] - 75))  # it sits right above Stop
 
 
 def wait_for(check, seconds, every=0.5):
@@ -139,7 +172,16 @@ def prepare():
     shell(f'pm clear {PACKAGE}')
     shell(f'pm grant {PACKAGE} android.permission.POST_NOTIFICATIONS')
     shell(f'appops set {PACKAGE} USE_FULL_SCREEN_INTENT allow')
-    print('time zone:', shell('getprop persist.sys.timezone').strip() or 'default')
+    resize(WIDTH, HEIGHT)
+
+
+def resize(width, height, font_scale=1.0):
+    global WIDTH, HEIGHT
+    WIDTH, HEIGHT = width, height
+    shell(f'wm size {width}x{height}')
+    shell('wm density 160')  # one pixel per dp keeps the arithmetic simple
+    shell(f'settings put system font_scale {font_scale}')
+    time.sleep(2)
 
 
 def open_app():
@@ -153,10 +195,18 @@ def start_app(at):
         raise RuntimeError('The app did not open')
 
 
-def make_alarm(once=False, glow=None):
+def make_alarm(once=False, glow=None, phrase=None):
     """Create a 7:00 AM alarm in the app itself, weekdays unless `once`."""
     start_app(MONDAY.replace(hour=6, minute=30))
-    tap(scroll_to(text='Good morning! Time to get up'))
+    if phrase:
+        tap(scroll_to(id='phrase-input'))
+        shell(f"input text '{phrase.replace(' ', '%s')}'")
+        time.sleep(1)
+        if 'mInputShown=true' in shell('dumpsys input_method'):
+            shell('input keyevent 4')
+            time.sleep(1)
+    else:
+        tap(scroll_to(text='Good morning! Time to get up'))
     if once:
         tap(scroll_to(text='Once'))
     if glow:
@@ -193,10 +243,12 @@ def ring_at(when, name='alarm rings on time'):
     return report(name, wait_for(ringing, 40), f'phone clock {device_time():%H:%M:%S}')
 
 
-def expect_ring_screen(name, seconds=45):
-    spot = wait_for(lambda: find(screen(), id='stop-alarm'), seconds)
+def expect_ring_screen(name, seconds=30):
+    """The ring screen is up and its Stop button is fully visible."""
+    spot = wait_for(stop_button, seconds)
     report(name, spot, f'phone clock {device_time():%H:%M:%S}')
     if not spot:
+        photo('no-stop-button')
         diagnose()
     return spot
 
@@ -219,8 +271,8 @@ def hold_to_stop(spot):
 
 def snooze_then_stop(first_minute):
     """Snooze in the very first minute, wait out the five minutes, then stop for good."""
+    spot = snooze_button()
     set_clock(first_minute + timedelta(seconds=5))
-    spot = find(screen(), id='snooze-alarm')
     if not report('Snooze button is there', spot):
         return
     tap(spot)
@@ -317,7 +369,7 @@ def reopened_later():
     set_clock(MONDAY.replace(hour=14))
     shell('input keyevent 187')
     time.sleep(3)
-    tap((160, 280))
+    tap((WIDTH // 2, HEIGHT // 2 - 40))
     if not wait_for(lambda: PACKAGE in top_activity(), 15):
         print('Recents did not reopen it; using the icon instead')
         open_app()
@@ -395,7 +447,39 @@ def reboot():
         hold_to_stop(spot)
 
 
+def small_phone():
+    """Small phone, larger text and the longest phrase: Stop must still be on the screen."""
+    resize(360, 640, font_scale=1.3)
+    make_alarm(phrase='Time to get up and get dressed, your first class is at nine')
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('Stop is fully visible')
+    photo('small-phone')
+    if spot:
+        hold_to_stop(spot)
+
+
+def force_stopped():
+    """Some phones force-stop swiped-away apps, which deletes their alarms. Reopening must restore them."""
+    make_alarm()
+    shell('input keyevent 3')
+    shell(f'am force-stop {PACKAGE}')
+    time.sleep(2)
+    print('alarms left with Android after the force stop:', PACKAGE in shell('dumpsys alarm | grep -A400 "Pending alarm"'))
+    open_app()
+    wait_for(lambda: PACKAGE in top_activity(), 20)
+    time.sleep(8)
+    leave_app(kill=False)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7), 'alarm rings after a force stop, once the app was reopened')
+    spot = ringing() and expect_ring_screen('ring screen shows over the PIN lock')
+    if spot:
+        hold_to_stop(spot)
+
+
 SCENARIOS = {
+    'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'reboot': reboot,
