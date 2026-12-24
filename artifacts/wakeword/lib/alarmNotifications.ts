@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { cancelNativeAlarm, scheduleNativeAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 import { schedulingParts, weekendCompanionId } from '@/lib/sleepIn';
 import { allGlowIds, glowParts } from '@/lib/sunriseGlow';
+import { earlyId } from '@/lib/earlyRing';
 
 export const ALARM_CHANNEL_ID = 'wakeword-alarms';
 
@@ -189,5 +190,6 @@ export async function cancelWakeAlarmNotifications(ids: string[]) {
 export async function cancelWakeAlarmNative(id: string) {
   await cancelNativeAlarm(id).catch(() => undefined);
   await cancelNativeAlarm(weekendCompanionId(id)).catch(() => undefined);
+  await cancelNativeAlarm(earlyId(id)).catch(() => undefined);
   for (const glow of allGlowIds(id)) await cancelNativeAlarm(glow).catch(() => undefined);
 }

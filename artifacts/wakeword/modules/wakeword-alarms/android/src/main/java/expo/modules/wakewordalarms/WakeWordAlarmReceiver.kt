@@ -33,7 +33,7 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
         val days = org.json.JSONObject(raw).optJSONArray("days")
         days == null || days.length() == 0
       }.getOrDefault(false)
-      if (isOneTime && isGlowId(id)) {
+      if (isOneTime && (isGlowId(id) || isEarlyId(id))) {
         prefs.edit().remove(id).apply()
       } else if (isOneTime) {
         prefs.edit().remove(id).apply()
@@ -49,6 +49,8 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
     }.getOrNull()
     if (isGlowId(id)) {
       // A sunrise glow is silent and never rings: it only lights the screen before the alarm.
+      // Don't cover the ring screen if an extra early ring is already sounding.
+      if (WakeWordAlarmAudioService.currentAlarmId != null) return
       runCatching { startSunriseGlow(context, id, settings?.optInt("glowMinutes", 20) ?: 20, settings?.optBoolean("glowSound", false) ?: false) }
       return
     }
@@ -159,7 +161,8 @@ class WakeWordAlarmBootReceiver : BroadcastReceiver() {
         if ((days == null || days.length() == 0) && triggerAt in 1 until now) {
           // A one-time alarm passed while the phone was off. Don't silently move it to tomorrow.
           prefs.edit().remove(id).apply()
-          if (isGlowId(id)) return@runCatching // a missed glow needs no notice
+          // A missed glow or extra early ring needs no notice; the real alarm has its own.
+          if (isGlowId(id) || isEarlyId(id)) return@runCatching
           val dismissedPrefs = context.getSharedPreferences("wakeword-dismissed-alarms", Context.MODE_PRIVATE)
           val dismissed = dismissedPrefs.getStringSet("ids", emptySet())?.toMutableSet() ?: mutableSetOf()
           dismissed.add(id)
@@ -201,6 +204,9 @@ internal fun armAlarm(manager: AlarmManager, id: String, triggerAt: Long, show: 
   if (isGlowId(id)) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
   else manager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pending)
 }
+
+/** The extra ring for rain or snow (lib/earlyRing.ts). It rings normally but isn't the user's alarm. */
+internal fun isEarlyId(id: String) = id.endsWith("~early")
 
 internal fun scheduleSnoozeAt(context: Context, id: String, phrase: String, triggerAt: Long) {
   val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

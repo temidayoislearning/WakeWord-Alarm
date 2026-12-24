@@ -38,6 +38,7 @@ import { WindDownCard } from '@/components/WindDownCard';
 import { BedtimeRoutineCard } from '@/components/BedtimeRoutineCard';
 import { SleepStats } from '@/components/SleepStats';
 import { WeatherOption } from '@/components/WeatherOption';
+import { earlyId, isEarlyId, nextRing, refreshEarlyRings, withoutEarly, type EarlyRing } from '@/lib/earlyRing';
 import { fetchWeatherLine, loadCity, saveCity, syncCity, type City } from '@/lib/weather';
 import { recordBedtime, recordRing, recordSnooze, recordStop } from '@/lib/sleepLog';
 import { loadNap, NAP_ID, NAP_OPTIONS, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
@@ -65,6 +66,8 @@ type WakeAlarm = {
   glowSound?: boolean;
   /** Add today's weather to the wake-up. */
   sayWeather?: boolean;
+  /** Extra ring this many minutes early when rain or snow is expected (Android); 0 or missing = off. */
+  earlyMinutes?: number;
   /** Ring this many minutes later on Saturday and Sunday. 0 or missing = off. */
   sleepInMinutes?: number;
   enabled: boolean;
@@ -228,6 +231,10 @@ export default function WakeWordHome() {
   const [glowMinutes, setGlowMinutes] = useState(0);
   const [glowSound, setGlowSound] = useState(true);
   const [sayWeather, setSayWeather] = useState(false);
+  const [earlyMinutes, setEarlyMinutes] = useState(0);
+  const [cityLoaded, setCityLoaded] = useState(false);
+  const [earlyRings, setEarlyRings] = useState<EarlyRing[]>([]);
+  const earlyRingsRef = useRef<EarlyRing[]>([]);
   const [city, setCity] = useState<City | null>(null);
   const [ringWeather, setRingWeather] = useState<string | null>(null);
   const [sleepInMinutes, setSleepInMinutes] = useState(0);
@@ -261,8 +268,20 @@ export default function WakeWordHome() {
   }, [now, nap]);
 
   useEffect(() => {
-    void loadCity().then((stored) => { if (stored) { setCity(stored); void syncCity(stored); } });
+    void loadCity().then((stored) => { if (stored) { setCity(stored); void syncCity(stored); } setCityLoaded(true); });
   }, []);
+  // Extra early rings: re-checked whenever alarms or the city change and each time the app is
+  // opened (which reloads the alarms). This never changes the normal alarms.
+  useEffect(() => {
+    if (!loaded || !cityLoaded) return;
+    let current = true;
+    void refreshEarlyRings(alarms, city).then((rings) => {
+      if (!current) return;
+      earlyRingsRef.current = rings;
+      setEarlyRings(rings);
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, [alarms, city, loaded, cityLoaded]);
   // Weather on the ring screen: best effort, never delays or blocks the alarm.
   const ringWantsWeather = ringingAlarm?.sayWeather === true;
   useEffect(() => {
@@ -358,10 +377,13 @@ export default function WakeWordHome() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
       setRingingAlarm(alarm);
       // Morning history for the stats screen; test rings and naps aren't mornings.
-      if (!alarm.isTest && alarm.id !== NAP_ID) void recordRing(alarm.id);
+      if (!alarm.isTest && alarm.id !== NAP_ID) void recordRing(baseAlarmId(withoutEarly(alarm.id)), isEarlyId(alarm.id));
       startingAlarmRef.current = null;
     })();
   }, []);
+
+  // The extra ring sounds like its alarm but is separate, so stopping it never touches the alarm.
+  const earlyRingAlarm = (base: WakeAlarm): WakeAlarm => ({ ...(nextRing(base, new Date())?.part ?? base), id: earlyId(base.id), days: [], notificationIds: [] });
 
   // A nap rings like a one-time alarm, in the voice of your next alarm (or the default voice).
   const napRingAlarm = (current: Nap): WakeAlarm => {
@@ -417,7 +439,8 @@ export default function WakeWordHome() {
   // A native alarm may be an alarm's weekend companion (<id>~weekend); ring it as that part.
   const resolveRingAlarm = (id: string): WakeAlarm | undefined => {
     if (id === NAP_ID) return napRef.current ? napRingAlarm(napRef.current) : undefined;
-    const base = alarmsRef.current.find((item) => item.id === baseAlarmId(id) && item.enabled);
+    const base = alarmsRef.current.find((item) => item.id === baseAlarmId(withoutEarly(id)) && item.enabled);
+    if (base && isEarlyId(id)) return earlyRingAlarm(base);
     return base ? partForId(base, id) ?? base : undefined;
   };
 
@@ -533,6 +556,14 @@ export default function WakeWordHome() {
     if (!loaded) return;
     const check = () => {
       const date = new Date();
+      for (const ring of earlyRingsRef.current) {
+        const id = earlyId(ring.alarmId);
+        const late = date.getTime() - ring.at;
+        if (late < 0 || late > 60 * 1000 || lastRungMinuteRef.current[id] === String(ring.at)) continue;
+        lastRungMinuteRef.current[id] = String(ring.at);
+        const early = resolveRingAlarm(id);
+        if (early) { startRinging(early); return; }
+      }
       const day = (date.getDay() + 6) % 7;
       const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}-${date.getHours()}-${date.getMinutes()}`;
       for (const alarm of alarmsRef.current.filter((item) => item.enabled).flatMap((item) => schedulingParts(item))) {
@@ -602,6 +633,7 @@ export default function WakeWordHome() {
         glowMinutes,
         glowSound,
         sayWeather,
+        earlyMinutes,
         sleepInMinutes: hasWeekend(days) ? sleepInMinutes : 0,
         enabled: true,
         notificationIds: [],
@@ -668,6 +700,7 @@ export default function WakeWordHome() {
     setGlowMinutes(alarm.glowMinutes ?? 0);
     setGlowSound(alarm.glowSound ?? false);
     setSayWeather(alarm.sayWeather ?? false);
+    setEarlyMinutes(alarm.earlyMinutes ?? 0);
     setSleepInMinutes(alarm.sleepInMinutes ?? 0);
     void Haptics.selectionAsync().catch(() => undefined);
     // The form sits below the alarm list, so bring it into view.
@@ -751,7 +784,19 @@ export default function WakeWordHome() {
       setRingingAlarm(null);
       return;
     }
-    void recordStop(alarm.id);
+    void recordStop(baseAlarmId(withoutEarly(alarm.id)));
+    if (isEarlyId(alarm.id)) {
+      // Only the extra ring ends here; the normal alarm stays on.
+      await cancelNativeAlarm(alarm.id).catch(() => undefined);
+      setNativeVoiceActive(false);
+      setRingingAlarm(null);
+      return;
+    }
+    if (alarm.earlyMinutes) {
+      // You're up: drop a leftover snooze of the extra ring, then re-plan the next one.
+      await cancelNativeAlarm(earlyId(baseAlarmId(alarm.id))).catch(() => undefined);
+      void refreshEarlyRings(alarmsRef.current, city).catch(() => undefined);
+    }
     if (alarm.days.length === 0) {
       await cancelAlarmReminders(alarm).catch(() => undefined);
       const next = alarmsRef.current.map((item) =>
@@ -774,7 +819,7 @@ export default function WakeWordHome() {
     setNativeVoiceActive(false);
     setRingingAlarm(null);
 
-    if (alarm.id !== NAP_ID) void recordSnooze(alarm.id);
+    if (alarm.id !== NAP_ID) void recordSnooze(baseAlarmId(withoutEarly(alarm.id)));
     const wakeAt = Date.now() + (alarm.snoozeMinutes ?? 5) * 60 * 1000;
     await stopNativeRinging(alarm.id).catch(() => undefined);
     const nativeSnoozeScheduled = await snoozeNativeAlarm(alarm.id, alarm.phrase, alarm.snoozeMinutes ?? 5).catch(() => false);
@@ -959,6 +1004,11 @@ export default function WakeWordHome() {
                         <View style={styles.alarmMeta}>
                           <Feather name="repeat" size={12} color={colors.mutedForeground} />
                           <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>{formatDays(alarm.days)}{alarm.sleepInMinutes && hasWeekend(alarm.days) ? ` · weekends ${formatSleepIn(alarm.sleepInMinutes)}` : ''}{alarm.glowMinutes && Platform.OS !== 'ios' ? ` · gradual wake ${alarm.glowMinutes} min` : ''}</Text>
+                          {earlyRings.filter((ring) => ring.alarmId === alarm.id && ring.at > now.getTime()).map((ring) => (
+                            <Text key="early" testID="early-planned" style={[styles.alarmRepeat, { color: colors.primary }]}>
+                              {ring.reason === 'snow' ? 'Snow' : 'Rain'} expected · extra ring at {new Date(ring.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                            </Text>
+                          ))}
                           <View style={styles.metaDot} />
                           <Text style={[styles.alarmRepeat, { color: colors.mutedForeground }]}>
                             {getVoiceMode(alarm.voiceMode).label} voice
@@ -1454,6 +1504,8 @@ export default function WakeWordHome() {
               onChange={(next) => { setSayWeather(next); void Haptics.selectionAsync().catch(() => undefined); }}
               city={city}
               onCityChange={(next) => { setCity(next); void saveCity(next).catch(() => undefined); }}
+              early={earlyMinutes}
+              onEarlyChange={(next) => { setEarlyMinutes(next); void Haptics.selectionAsync().catch(() => undefined); }}
               silentReason={recordingUri
                 ? 'It isn’t spoken when you use your own recording.'
                 : voiceLanguage && !voiceLanguage.toLowerCase().startsWith('en') ? 'It’s only spoken with English voices.' : null}
@@ -1563,6 +1615,7 @@ export default function WakeWordHome() {
                   setGlowMinutes(0);
                   setGlowSound(true);
                   setSayWeather(false);
+                  setEarlyMinutes(0);
                   setSleepInMinutes(0);
                   setHour12(7);
                   setMinute(0);
@@ -1618,7 +1671,7 @@ export default function WakeWordHome() {
             <Text style={[styles.ringBrand, { color: colors.ringMuted }]}>WAKEWORD</Text>
             <View style={[styles.ringLive, { backgroundColor: colors.ringSurface }]}>
               <View style={[styles.liveDot, { backgroundColor: colors.ringAccent }]} />
-              <Text style={[styles.ringLiveText, { color: colors.ringText }]}>{ringingAlarm.isTest ? 'TEST RING' : 'ALARM'}</Text>
+              <Text style={[styles.ringLiveText, { color: colors.ringText }]}>{ringingAlarm.isTest ? 'TEST RING' : isEarlyId(ringingAlarm.id) ? 'EARLY RING' : 'ALARM'}</Text>
             </View>
           </View>
 
@@ -1633,6 +1686,7 @@ export default function WakeWordHome() {
             </Text>
             <View style={[styles.ringPhraseCard, { backgroundColor: colors.ringSurface, borderColor: colors.ringOutline }]}>
               <Text accessibilityLiveRegion="polite" style={[styles.ringPhrase, { color: colors.ringText }]}>“{ringingAlarm.phrase}”</Text>
+              {isEarlyId(ringingAlarm.id) ? <Text testID="ring-early" style={[styles.ringWeather, { color: colors.ringText }]}>Extra ring for rain or snow. Your {formatClock(ringingAlarm.hour, ringingAlarm.minute)} alarm is still on.</Text> : null}
               {ringWeather ? <Text testID="ring-weather" style={[styles.ringWeather, { color: colors.ringText }]}>{ringWeather}</Text> : null}
               <View style={styles.speakingLine}>
                 <Ionicons name={ringingAlarm.recordingUri ? 'mic' : 'volume-medium'} size={14} color={colors.ringAccent} />

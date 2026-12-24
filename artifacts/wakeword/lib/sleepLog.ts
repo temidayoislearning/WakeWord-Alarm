@@ -14,7 +14,8 @@ const DAY = 24 * 60 * 60 * 1000;
 /** A ring within this long of an unfinished morning for the same alarm is a snooze re-ring. */
 const SAME_MORNING = 3 * 60 * 60 * 1000;
 
-export type Morning = { alarmId: string; firstRingAt: number; snoozes: number; stoppedAt?: number };
+/** `early` marks a morning that began with the extra ring for rain or snow. */
+export type Morning = { alarmId: string; firstRingAt: number; snoozes: number; stoppedAt?: number; early?: boolean };
 export type History = { mornings: Morning[]; bedtimes: number[] };
 
 let cache: History | null = null;
@@ -54,8 +55,10 @@ function openMorning(history: History, alarmId: string, now: number) {
   return undefined;
 }
 
-export const recordRing = (alarmId: string) => update((history, now) => {
-  if (!openMorning(history, alarmId, now)) history.mornings.push({ alarmId, firstRingAt: now, snoozes: 0 });
+export const recordRing = (alarmId: string, early = false) => update((history, now) => {
+  // Already got up for the extra early ring: the normal ring that follows isn't a second morning.
+  const upEarly = history.mornings.some((item) => item.early && item.alarmId === alarmId && now - item.firstRingAt < SAME_MORNING);
+  if (!upEarly && !openMorning(history, alarmId, now)) history.mornings.push({ alarmId, firstRingAt: now, snoozes: 0, ...(early ? { early } : {}) });
 });
 
 export const recordSnooze = (alarmId: string) => update((history, now) => {

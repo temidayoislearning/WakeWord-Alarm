@@ -102,3 +102,27 @@ export function describeWeather(code?: number): string | null {
   if ([95, 96, 99].includes(code)) return 'stormy';
   return null;
 }
+
+/** `time` is the end of the hour the amounts cover; precipitation in mm, snow in cm, chance in %. */
+export type HourlyForecast = { time: number; precipitation: number; snow: number; chance: number }[];
+
+let hourlyCache: { key: string; at: number; hours: HourlyForecast } | null = null;
+
+/** Hour-by-hour rain and snow for the next day or so, reused for 15 minutes. */
+export async function fetchHourly(city: City): Promise<HourlyForecast> {
+  const key = `${city.latitude},${city.longitude}`;
+  if (hourlyCache && hourlyCache.key === key && Date.now() - hourlyCache.at < 15 * 60 * 1000) return hourlyCache.hours;
+  const json = await getJson(
+    `https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}&hourly=precipitation,snowfall,precipitation_probability&timeformat=unixtime&forecast_days=3`,
+  );
+  const hourly = json?.hourly;
+  if (!Array.isArray(hourly?.time) || !hourly.time.length) throw new Error('Unexpected forecast');
+  const hours = hourly.time.map((time: number, i: number) => ({
+    time: time * 1000,
+    precipitation: hourly.precipitation?.[i] ?? 0,
+    snow: hourly.snowfall?.[i] ?? 0,
+    chance: hourly.precipitation_probability?.[i] ?? 100,
+  }));
+  hourlyCache = { key, at: Date.now(), hours };
+  return hours;
+}

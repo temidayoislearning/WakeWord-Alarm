@@ -92,6 +92,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T45 | Tap stops gradual wake early | Tap the glow during the surf: light and sound stop, the alarm still rings on time | ⬜ | |
 | T46 | Weather is spoken | English voice, Weather on, a real city chosen, phone online and locked: the phrase starts at once, a repeat within the first few adds today's weather, and it matches a weather app. The ring screen shows it too | ⬜ | |
 | T47 | No internet, alarm unaffected | Same alarm in aeroplane mode: it rings on time and repeats the phrase, with no weather and no extra delay | ⬜ | |
+| T48 | Extra early ring on a wet morning | With rain or snow forecast, set 'Extra early ring' to 15 min and open WakeWord before bed: the alarm card says 'Rain expected'. Lock the phone: the extra ring sounds early, and after Stop the normal alarm STILL rings at its set time | ⬜ | |
+| T49 | No extra ring on a dry morning | Same alarm with a dry forecast: no 'Rain expected' line, only the normal alarm rings | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)
