@@ -11,14 +11,17 @@ It clears WakeWord's data and sets a PIN, so it refuses to run on anything but a
 What it can't tell you: how the voice sounds, or whether a real phone's battery saver interferes.
 """
 import base64
+import json
 import os
 import re
+import sqlite3
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 PACKAGE = 'com.temidayoislearning.wakeword'
 PIN = '1234'
@@ -66,6 +69,12 @@ def find(nodes, id=None, text=None):
 def tap(spot):
     shell(f'input tap {spot[0]} {spot[1]}')
     time.sleep(0.8)
+
+
+def scroll_to_top():
+    for _ in range(8):
+        shell(f'input swipe {WIDTH // 2} {int(HEIGHT * .3)} {WIDTH // 2} {int(HEIGHT * .85)} 120')
+    time.sleep(1.5)
 
 
 def scroll_to(id=None, text=None, swipes=30):
@@ -130,8 +139,15 @@ def ringing():
 
 
 def armed():
-    """Whether Android itself is holding an alarm for WakeWord right now."""
-    return bool(re.search(r'Alarm\{[^}]*' + re.escape(PACKAGE), shell('dumpsys alarm')))
+    """The times at which Android itself is due to wake WakeWord, whatever the app's list says."""
+    due = re.findall(r'Alarm\{\w+ type \d+ origWhen (\d+) [^}]*' + re.escape(PACKAGE), shell('dumpsys alarm'))
+    return sorted({datetime.fromtimestamp(int(when) // 1000, timezone.utc).replace(tzinfo=None) for when in due})
+
+
+def playing(content):
+    """Whether something of this kind (SPEECH, SONIFICATION) is sounding on the alarm channel now."""
+    return any('USAGE_ALARM' in line and 'state:started' in line and f'CONTENT_TYPE_{content}' in line
+               for line in shell('dumpsys audio').splitlines() if 'AudioPlaybackConfiguration' in line)
 
 
 def top_activity():
@@ -200,7 +216,7 @@ def start_app(at):
         raise RuntimeError('The app did not open')
 
 
-def make_alarm(once=False, glow=None, phrase=None):
+def make_alarm(once=False, glow=None, early=None, phrase=None):
     """Create a 7:00 AM alarm in the app itself, weekdays unless `once`."""
     start_app(MONDAY.replace(hour=6, minute=30))
     if phrase:
@@ -216,13 +232,32 @@ def make_alarm(once=False, glow=None, phrase=None):
         tap(scroll_to(text='Once'))
     if glow:
         tap(scroll_to(id=f'glow-{glow}'))
+    if early:
+        tap(scroll_to(id=f'early-{early}'))
     tap(scroll_to(id='set-alarm'))
     time.sleep(3)
     later = find(screen(), text='Later')
     if later:
         print('the app warned:', [node.get('text') for node in screen() if node.get('text')][:4])
         tap(later)
-    report('alarm is scheduled with Android', armed())
+    report('alarm is scheduled with Android', armed(), ', '.join(f'{due:%a %H:%M}' for due in armed()))
+
+
+def edit_saved_data(change):
+    """Change what the closed app has saved. `change` gets the saved values and returns new ones."""
+    folder = f'/data/data/{PACKAGE}/databases'
+    with tempfile.TemporaryDirectory() as local:
+        for part in ('RKStorage', 'RKStorage-wal', 'RKStorage-shm'):
+            adb('pull', f'{folder}/{part}', f'{local}/{part}')
+        store = sqlite3.connect(f'{local}/RKStorage')
+        saved = dict(store.execute('SELECT key, value FROM catalystLocalStorage'))
+        store.executemany('INSERT OR REPLACE INTO catalystLocalStorage (key, value) VALUES (?, ?)', change(saved).items())
+        store.commit()
+        store.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        store.close()
+        owner = shell(f'stat -c %u:%g {folder}/RKStorage').strip()
+        adb('push', f'{local}/RKStorage', f'{folder}/RKStorage')
+        shell(f'rm -f {folder}/RKStorage-wal {folder}/RKStorage-shm; chown {owner} {folder}/RKStorage; restorecon {folder}/RKStorage')
 
 
 def leave_app(kill, swipe_away=True):
@@ -454,8 +489,7 @@ def gradual_wake():
     set_clock(MONDAY.replace(hour=6, minute=58))
     time.sleep(4)
     photo('glow')
-    players = [line for line in shell('dumpsys audio').splitlines() if 'AudioPlaybackConfiguration' in line and 'USAGE_ALARM' in line and 'state:started' in line]
-    report('soft surf is playing on the alarm channel', players)
+    report('soft surf is playing on the alarm channel', playing('SONIFICATION'))
     ring_at(MONDAY.replace(hour=7))
     spot = expect_ring_screen('ring screen replaces the glow')
     photo('after-glow')
@@ -482,6 +516,72 @@ def reboot():
     screen_off(pin=False)
     ring_at(due, 'alarm rings after a restart')
     spot = expect_ring_screen('ring screen shows after a restart')
+    if spot:
+        hold_to_stop(spot)
+
+
+def app_open():
+    """WakeWord is open on the screen: a test ring, then the real alarm, snoozed and stopped."""
+    make_alarm()
+    scroll_to_top()
+    tap(scroll_to(text='Test'))
+    spot = expect_ring_screen('Test shows the ring screen')
+    if spot:
+        hold_to_stop(spot)
+    report('the alarm is still set after the test', MONDAY.replace(hour=7) in armed())
+    ring_at(MONDAY.replace(hour=7))
+    if expect_ring_screen('ring screen shows'):
+        snooze_then_stop(MONDAY.replace(hour=7))
+
+
+def early_ring():
+    """Extra ring for rain: it sounds first, and stopping it leaves the normal alarm to ring."""
+    normal = MONDAY.replace(hour=7)
+    early = normal - timedelta(minutes=15)
+    make_alarm(early=15)
+    leave_app(kill=True)
+
+    def rain_expected(saved):
+        def ms(when):
+            return int(when.replace(tzinfo=timezone.utc).timestamp() * 1000)
+        alarm = json.loads(saved['wakeword.alarms.v1'])[0]
+        return {
+            'wakeword.weather.v1': json.dumps({'name': 'London', 'latitude': 51.51, 'longitude': -0.13}),
+            'wakeword.early.v1': json.dumps([{'alarmId': alarm['id'], 'at': ms(early), 'alarmAt': ms(normal), 'reason': 'rain'}]),
+        }
+
+    # Real weather can't be relied on for a test. Offline, the app keeps the decision it saved.
+    edit_saved_data(rain_expected)
+    shell('svc wifi disable; svc data disable')
+    open_app()
+    report('the extra ring is planned', wait_for(lambda: early in armed(), 25, every=2))
+    report('the normal alarm is still set', normal in armed())
+    leave_app(kill=True)
+    screen_off()
+    ring_at(early, 'the extra ring sounds 15 minutes early')
+    spot = expect_ring_screen('ring screen shows for the extra ring')
+    photo('early-ring')
+    if not spot:
+        return
+    hold_to_stop(spot)
+    report('the normal alarm is still set after stopping it', normal in armed())
+    ring_at(normal, 'the normal alarm rings too')
+    spot = expect_ring_screen('ring screen shows for the normal alarm')
+    if spot:
+        hold_to_stop(spot)
+
+
+def voice():
+    """Needs a system image with a speech engine (google_apis): the phrase is spoken, not a tone."""
+    print('speech engines:', shell('cmd package query-services --brief -a android.intent.action.TTS_SERVICE').split())
+    make_alarm()
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report('the phrase is being spoken', wait_for(lambda: playing('SPEECH'), 20, every=0.3))
+    report('it is spoken again', wait_for(lambda: not playing('SPEECH'), 20, every=0.3) and wait_for(lambda: playing('SPEECH'), 20, every=0.3))
+    report('no fallback tone', not playing('SONIFICATION'))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
     if spot:
         hold_to_stop(spot)
 
@@ -518,7 +618,7 @@ def force_stopped():
 
 
 SCENARIOS = {
-    'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
+    'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'reboot': reboot,

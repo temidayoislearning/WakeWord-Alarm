@@ -23,10 +23,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {scenario: reopened-later, api: 35}
-          - {scenario: repeating, api: 35}
-          - {scenario: force-stopped, api: 33}
-          - {scenario: force-stopped, api: 34}
+          - {scenario: app-open, api: 35, image: default}
+          - {scenario: early-ring, api: 35, image: default}
+          - {scenario: voice, api: 34, image: google_apis}
     env:
       RING_PHOTOS_IN_LOG: "1"
     steps:
@@ -34,7 +33,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: WakeWord-Android-preview
-          run-id: 51502462022
+          run-id: 51504737255
           github-token: ${{ github.token }}
           path: preview
       - name: Enable emulator acceleration
@@ -46,6 +45,7 @@ jobs:
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
+          target: ${{ matrix.image }}
           disable-animations: true
           script: |
             adb install preview/app-release.apk
