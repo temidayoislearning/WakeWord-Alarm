@@ -16,6 +16,7 @@ export type NativeAlarmInput = {
   rampSeconds?: number;
   glowMinutes?: number;
   glowSound?: boolean;
+  sayWeather?: boolean;
 };
 
 export type DeviceVoice = {
@@ -49,6 +50,7 @@ type WakeWordAlarmsNative = {
   getDismissedOneTimeAlarms?(): Promise<string[]>;
   acknowledgeDismissedOneTimeAlarms?(ids: string[]): Promise<void>;
   setRingOverLockScreen?(on: boolean): Promise<void>;
+  setWeatherLocation?(latitude: number | null, longitude: number | null): Promise<void>;
   setNightScreen?(on: boolean, brightness: number | null): Promise<void>;
 };
 
@@ -123,6 +125,12 @@ export async function setRingOverLockScreen(on: boolean): Promise<void> {
 export async function setNightScreen(on: boolean, brightness: number | null = null): Promise<void> {
   const module = getNativeModule();
   if (module?.setNightScreen) await module.setNightScreen(on, brightness);
+}
+
+/** Android: the coordinates the alarm uses to fetch its weather sentence. */
+export async function setWeatherLocation(latitude: number | null, longitude: number | null): Promise<void> {
+  const module = getNativeModule();
+  if (module?.setWeatherLocation) await module.setWeatherLocation(latitude, longitude);
 }
 
 export async function startNativeAlarmAudio(alarm: NativeAlarmInput): Promise<boolean> {

@@ -33,6 +33,9 @@ class WakeWordAlarmAudioService : Service() {
   private var player: MediaPlayer? = null
   private var active = false
   private var phrase = ""
+  /** Optional weather sentence; null until it arrives, and never waited for. */
+  @Volatile private var weatherLine: String? = null
+  private var timesSpoken = 0
   private var delayMs = 900L
   private var utteranceSequence = 0
   @Volatile private var speechStarted = false
@@ -58,6 +61,9 @@ class WakeWordAlarmAudioService : Service() {
     val uri = intent.getStringExtra("recordingUri")
     val voiceId = intent.getStringExtra("voiceId")
     val voiceLanguage = intent.getStringExtra("voiceLanguage")
+    val sayWeather = intent.getBooleanExtra("sayWeather", false)
+    weatherLine = null
+    timesSpoken = 0
     rampMs = intent.getIntExtra("rampSeconds", 0).coerceIn(0, 300) * 1000L
     rampStartMs = android.os.SystemClock.elapsedRealtime()
     val channelId = "wakeword-voice-alarm"
@@ -88,6 +94,11 @@ class WakeWordAlarmAudioService : Service() {
     requestAudioFocus()
     if (rampMs > 0) rampHandler.post(rampTick)
     if (!uri.isNullOrBlank() && playRecording(uri)) return START_NOT_STICKY
+    // The weather sentence is English, so it is only added to an English voice.
+    if (sayWeather && (voiceLanguage.isNullOrBlank() || voiceLanguage.lowercase().startsWith("en"))) {
+      val app = applicationContext
+      Thread { runCatching { WeatherLine.fetch(app) }.getOrNull()?.let { weatherLine = it } }.apply { isDaemon = true }.start()
+    }
     startSpeech(mode, voiceId, voiceLanguage)
     return START_NOT_STICKY
   }
@@ -175,7 +186,11 @@ class WakeWordAlarmAudioService : Service() {
     if (!active || player != null) return
     val sequence = ++utteranceSequence
     speechStarted = false
-    val result = tts?.speak(phrase, TextToSpeech.QUEUE_FLUSH, Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, rampVolume()) }, "wakeword-alarm") ?: TextToSpeech.ERROR
+    // Say the weather on the first repeat after it arrives, then every fourth time.
+    val weather = weatherLine
+    val text = if (weather != null && timesSpoken > 0 && (timesSpoken - 1) % 4 == 0) "${phrase.trimEnd('.', '!', '?', ' ')}. $weather" else phrase
+    if (weather != null || timesSpoken == 0) timesSpoken++
+    val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, rampVolume()) }, "wakeword-alarm") ?: TextToSpeech.ERROR
     if (result == TextToSpeech.ERROR) {
       playFallback()
       return
@@ -269,7 +284,7 @@ class WakeWordAlarmAudioService : Service() {
   }
 }
 
-internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0) {
+internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0, sayWeather: Boolean = false) {
   val intent = Intent(context, WakeWordAlarmAudioService::class.java).apply {
     putExtra("alarmId", id)
     putExtra("phrase", phrase)
@@ -278,6 +293,7 @@ internal fun startWakeWordAudio(context: Context, id: String, phrase: String, vo
     putExtra("voiceId", voiceId)
     putExtra("voiceLanguage", voiceLanguage)
     putExtra("rampSeconds", rampSeconds)
+    putExtra("sayWeather", sayWeather)
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
 }

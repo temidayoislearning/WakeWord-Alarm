@@ -34,7 +34,7 @@ class WakeWordAlarmsModule : Module() {
       val voiceId = input["voiceId"] as? String ?: ""
       val voiceLanguage = input["voiceLanguage"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).put("glowMinutes", ((input["glowMinutes"] as? Number)?.toInt() ?: 0).coerceIn(0, 60)).put("glowSound", input["glowSound"] as? Boolean ?: false).toString()).apply()
+        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).put("sayWeather", input["sayWeather"] as? Boolean ?: false).put("glowMinutes", ((input["glowMinutes"] as? Number)?.toInt() ?: 0).coerceIn(0, 60)).put("glowSound", input["glowSound"] as? Boolean ?: false).toString()).apply()
       persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
       val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
       if (!allowed) {
@@ -142,7 +142,7 @@ class WakeWordAlarmsModule : Module() {
       val voiceId = input["voiceId"] as? String ?: ""
       val voiceLanguage = input["voiceLanguage"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", mode).put("recordingUri", uri).put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).toString()).apply()
+        .putString(id, org.json.JSONObject().put("voiceMode", mode).put("recordingUri", uri).put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).put("rampSeconds", ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300)).put("sayWeather", input["sayWeather"] as? Boolean ?: false).toString()).apply()
     }
 
     AsyncFunction("startAlarmAudio") { input: Map<String, Any?> ->
@@ -150,7 +150,7 @@ class WakeWordAlarmsModule : Module() {
       val id = input["id"] as? String ?: return@AsyncFunction false
       val phrase = input["phrase"] as? String ?: "Wake up"
       try {
-        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String, ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300))
+        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String, ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300), input["sayWeather"] as? Boolean ?: false)
         true
       } catch (_: Exception) { false }
     }
@@ -173,6 +173,11 @@ class WakeWordAlarmsModule : Module() {
       RingOverLockScreenListener.requestedByApp = on
       val activity = appContext.currentActivity ?: RingOverLockScreenListener.activity ?: return@AsyncFunction
       activity.runOnUiThread { applyRingOverLockScreen(activity, on) }
+    }
+
+    AsyncFunction("setWeatherLocation") { latitude: Double?, longitude: Double? ->
+      val context = appContext.reactContext ?: return@AsyncFunction
+      WeatherLine.saveLocation(context, latitude, longitude)
     }
 
     // Night clock: keep the screen on and dim this window only. The phone's own brightness

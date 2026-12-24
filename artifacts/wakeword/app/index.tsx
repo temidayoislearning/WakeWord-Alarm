@@ -37,6 +37,8 @@ import { NightClock } from '@/components/NightClock';
 import { WindDownCard } from '@/components/WindDownCard';
 import { BedtimeRoutineCard } from '@/components/BedtimeRoutineCard';
 import { SleepStats } from '@/components/SleepStats';
+import { WeatherOption } from '@/components/WeatherOption';
+import { fetchWeatherLine, loadCity, saveCity, syncCity, type City } from '@/lib/weather';
 import { recordBedtime, recordRing, recordSnooze, recordStop } from '@/lib/sleepLog';
 import { loadNap, NAP_ID, NAP_OPTIONS, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
 import { BEDTIME_OPTIONS, nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
@@ -61,6 +63,8 @@ type WakeAlarm = {
   glowMinutes?: number;
   /** Gradual wake: soft surf fades in during the last part of the glow (Android). */
   glowSound?: boolean;
+  /** Add today's weather to the wake-up. */
+  sayWeather?: boolean;
   /** Ring this many minutes later on Saturday and Sunday. 0 or missing = off. */
   sleepInMinutes?: number;
   enabled: boolean;
@@ -223,6 +227,9 @@ export default function WakeWordHome() {
   const [rampSeconds, setRampSeconds] = useState(0);
   const [glowMinutes, setGlowMinutes] = useState(0);
   const [glowSound, setGlowSound] = useState(true);
+  const [sayWeather, setSayWeather] = useState(false);
+  const [city, setCity] = useState<City | null>(null);
+  const [ringWeather, setRingWeather] = useState<string | null>(null);
   const [sleepInMinutes, setSleepInMinutes] = useState(0);
   const [bedtimeHours, setBedtimeHours] = useState<number | null>(null);
   const [bedtimeBlocked, setBedtimeBlocked] = useState(false);
@@ -252,6 +259,19 @@ export default function WakeWordHome() {
     napRungRef.current = true;
     startRinging(napRingAlarm(nap));
   }, [now, nap]);
+
+  useEffect(() => {
+    void loadCity().then((stored) => { if (stored) { setCity(stored); void syncCity(stored); } });
+  }, []);
+  // Weather on the ring screen: best effort, never delays or blocks the alarm.
+  const ringWantsWeather = ringingAlarm?.sayWeather === true;
+  useEffect(() => {
+    setRingWeather(null);
+    if (!ringWantsWeather || !city) return;
+    let current = true;
+    void fetchWeatherLine(city).then((line) => { if (current) setRingWeather(line); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [ringWantsWeather, city]);
 
   // An alarm ringing ends the night: close the night clock so it doesn't come back after Stop.
   useEffect(() => {
@@ -581,6 +601,7 @@ export default function WakeWordHome() {
         rampSeconds,
         glowMinutes,
         glowSound,
+        sayWeather,
         sleepInMinutes: hasWeekend(days) ? sleepInMinutes : 0,
         enabled: true,
         notificationIds: [],
@@ -646,6 +667,7 @@ export default function WakeWordHome() {
     setRampSeconds(alarm.rampSeconds ?? 0);
     setGlowMinutes(alarm.glowMinutes ?? 0);
     setGlowSound(alarm.glowSound ?? false);
+    setSayWeather(alarm.sayWeather ?? false);
     setSleepInMinutes(alarm.sleepInMinutes ?? 0);
     void Haptics.selectionAsync().catch(() => undefined);
     // The form sits below the alarm list, so bring it into view.
@@ -1427,6 +1449,16 @@ export default function WakeWordHome() {
               </View>
             ) : null}
 
+            <WeatherOption
+              enabled={sayWeather}
+              onChange={(next) => { setSayWeather(next); void Haptics.selectionAsync().catch(() => undefined); }}
+              city={city}
+              onCityChange={(next) => { setCity(next); void saveCity(next).catch(() => undefined); }}
+              silentReason={recordingUri
+                ? 'It isn’t spoken when you use your own recording.'
+                : voiceLanguage && !voiceLanguage.toLowerCase().startsWith('en') ? 'It’s only spoken with English voices.' : null}
+            />
+
             <View style={styles.formSection}>
               <View style={styles.fieldHeading}>
                 <View style={[styles.smallIcon, { backgroundColor: colors.accent }]}>
@@ -1530,6 +1562,7 @@ export default function WakeWordHome() {
                   setRampSeconds(0);
                   setGlowMinutes(0);
                   setGlowSound(true);
+                  setSayWeather(false);
                   setSleepInMinutes(0);
                   setHour12(7);
                   setMinute(0);
@@ -1600,6 +1633,7 @@ export default function WakeWordHome() {
             </Text>
             <View style={[styles.ringPhraseCard, { backgroundColor: colors.ringSurface, borderColor: colors.ringOutline }]}>
               <Text accessibilityLiveRegion="polite" style={[styles.ringPhrase, { color: colors.ringText }]}>“{ringingAlarm.phrase}”</Text>
+              {ringWeather ? <Text testID="ring-weather" style={[styles.ringWeather, { color: colors.ringText }]}>{ringWeather}</Text> : null}
               <View style={styles.speakingLine}>
                 <Ionicons name={ringingAlarm.recordingUri ? 'mic' : 'volume-medium'} size={14} color={colors.ringAccent} />
                 <Text style={[styles.speakingText, { color: colors.ringMuted }]}>
@@ -1787,6 +1821,7 @@ const styles = StyleSheet.create({
   ringKicker: { fontFamily: 'Inter_700Bold', fontSize: 13, letterSpacing: 2 },
   ringTime: { fontFamily: 'Inter_700Bold', fontSize: 76, letterSpacing: -3, lineHeight: 84, marginTop: 4, fontVariant: ['tabular-nums'] },
   ringPhraseCard: { width: '100%', borderRadius: 26, borderWidth: 1, alignItems: 'center', paddingVertical: 24, paddingHorizontal: 22, marginTop: 26 },
+  ringWeather: { fontFamily: 'Inter_500Medium', fontSize: 16, textAlign: 'center', marginTop: 12 },
   ringPhrase: { fontFamily: 'Inter_700Bold', fontSize: 30, lineHeight: 38, letterSpacing: -0.6, textAlign: 'center' },
   speakingLine: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 16 },
   speakingText: { fontFamily: 'Inter_500Medium', fontSize: 13 },

@@ -90,6 +90,8 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T43 | Gradual wake sound fades in | Alarm 25 min ahead, Gradual wake 20 min with Soft surf on, phone locked face up: glow starts at 20 min before, surf starts from silence about 10 min before and is clearly audible but soft by alarm time; no clicks | ⬜ | |
 | T44 | Alarm takes over from the surf | At the alarm time the surf and glow stop and the voice alarm rings, easing in over about a minute | ⬜ | |
 | T45 | Tap stops gradual wake early | Tap the glow during the surf: light and sound stop, the alarm still rings on time | ⬜ | |
+| T46 | Weather is spoken | English voice, Weather on, a real city chosen, phone online and locked: the phrase starts at once, a repeat within the first few adds today's weather, and it matches a weather app. The ring screen shows it too | ⬜ | |
+| T47 | No internet, alarm unaffected | Same alarm in aeroplane mode: it rings on time and repeats the phrase, with no weather and no extra delay | ⬜ | |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)
