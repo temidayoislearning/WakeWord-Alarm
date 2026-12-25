@@ -47,14 +47,18 @@ export function languageOf(alarm: Pick<WakeAlarm, 'language' | 'voiceLanguage' |
   return alarm.language ?? (naturalVoiceOf(alarm) === null ? languageCode(alarm.voiceLanguage) : 'en');
 }
 
-/** A voice for this alarm that speaks `code`: the kind it has now if that can, otherwise the other kind. */
+/**
+ * A voice for this alarm that speaks `code`: a natural one wherever there is one. The phone's own
+ * stays only if it was chosen over a natural voice and can speak this language without internet.
+ */
 export function voiceIn(draft: AlarmDraft, code: string, voices: DeviceVoice[]): Partial<AlarmDraft> {
-  const onPhone = voices.find((voice) => languageCode(voice.language) === code);
-  const natural = NATURAL_LANGUAGES.has(code);
+  const phoneVoices = voices.filter((voice) => languageCode(voice.language) === code);
+  const onPhone = phoneVoices.find((voice) => voice.requiresNetwork !== true) ?? phoneVoices[0];
   const now = naturalVoiceOf(draft);
+  const keepsPhone = now === null && NATURAL_LANGUAGES.has(languageOf(draft)) && (code === 'en' || (!!onPhone && onPhone.requiresNetwork !== true));
   return {
     language: code === 'en' ? undefined : code,
-    naturalVoice: natural && (now !== null || (!onPhone && code !== 'en')) ? now ?? DEFAULT_NATURAL_VOICE : null,
+    naturalVoice: NATURAL_LANGUAGES.has(code) && !keepsPhone ? now ?? DEFAULT_NATURAL_VOICE : null,
     // The phone's voice for this language, which is also the backup for a natural voice. An accent stays if it still fits.
     ...(languageCode(draft.voiceLanguage) === code ? {} : { voiceId: undefined, voiceLanguage: code === 'en' ? undefined : onPhone ? baseOf(onPhone.language) : code }),
   };

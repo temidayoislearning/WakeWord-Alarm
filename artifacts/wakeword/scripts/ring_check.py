@@ -923,6 +923,9 @@ def language():
     shell('svc wifi enable; svc data enable')
     wait_for(lambda: '1 received' in shell('ping -c 1 -W 2 dl.google.com'), 60, every=2)
     type_words('Good morning Sam! Time to get up')
+    speaks = 'tts' in shell('cmd package query-services --brief -a android.intent.action.TTS_SERVICE').lower()
+    if speaks:  # only the phone's own voice speaks Swahili, and Spanish has to go back to the natural one
+        report('Swahili works too', re.search('asubuhi|kuamka|habari', pick_language('sw'), re.I), words())
     spanish = pick_language('es')
     report('your own words are in Spanish too', 'Sam' in spanish and re.search(r'd[ií]a|hora|levant|despert', spanish, re.I), spanish)
     report('Google is credited for those', wait_for(lambda: find(screen(), id='translated-by-google'), 10))
@@ -964,16 +967,38 @@ def language():
         tap(offline)
         time.sleep(3)
         report('typing it yourself is possible, and it says the words are not German', wait_for(lambda: find(screen(), id='wrong-language') or find(screen(), id='translate-words'), 15))
+    if not speaks:
+        return
+    shell('input keyevent 4')
+    time.sleep(1)
+    unsaved = find(screen(), id='confirm-no')
+    if unsaved:
+        tap(unsaved)
+    shell('svc wifi enable; svc data enable')
+    for step in ('next-alarm', 'voice-row', 'voice-phone', 'accent-selector'):
+        tap(scroll_to(id=step))
+    photo('spanish-accents')
+    tap(scroll_to(id='page-done'))
+    save_alarm()
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(day=5, hour=7))
+    report('the phone speaks in its own voice', wait_for(lambda: playing('SPEECH', 'AudioTrack'), 20, every=0.3))
+    said = re.findall(r"the phone's voice .*", adb('logcat', '-d', '-s', 'WakeWordVoice:V'))
+    report('and it speaks Spanish', said and said[-1].endswith('speaks es'), said[-1:] or 'no word from the app')
+    spot = expect_ring_screen('ring screen shows for that too')
+    if spot:
+        hold_to_stop(spot)
 
 
 def translations():
     """No checks: prints what Google makes of words people might type, for someone to read."""
     start_app(MONDAY.replace(hour=6, minute=30))
     tap(scroll_to(id='new-alarm'))
-    for phrase in ('Good morning Sam! Time to get up', 'Wake up! You will be late for school', 'Time for school', 'Get up now', 'Time to pray', 'You promised. Gym time!'):
+    for phrase in ('Good morning Sam! Time to get up', 'Wake up! You will be late for school', 'Time for school', 'You promised. Gym time!'):
         type_words(phrase)
         print(f'WORDS {phrase}')
-        for code in ('ar', 'fr', 'hi', 'id', 'ja', 'ko', 'ru', 'sw'):
+        for code in ('ar', 'fr', 'hi', 'ja', 'ko', 'ru'):
             try:
                 pick_language(code)
             except RuntimeError as missing:

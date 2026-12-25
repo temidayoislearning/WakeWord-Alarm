@@ -22,6 +22,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import java.util.Locale
 
 class WakeWordAlarmAudioService : Service() {
@@ -234,7 +235,9 @@ class WakeWordAlarmAudioService : Service() {
         // the engine's default voice for the same language is used instead of US English.
         if (!voiceLanguage.isNullOrBlank()) {
           val locale = Locale.forLanguageTag(voiceLanguage)
-          if (isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) language = locale
+          val available = isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE
+          if (available) language = locale
+          Log.i("WakeWordVoice", "the phone's voice ${if (available) "speaks" else "can't speak"} ${locale.toLanguageTag()}")
         }
         // A selected online voice may need connectivity at alarm time.
         if (!voiceId.isNullOrBlank()) {
