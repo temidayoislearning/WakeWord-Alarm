@@ -95,7 +95,10 @@ def stop_button():
     if len(raw) < width * height * 4:
         return None  # nothing to capture while the screen is off
     pixels = raw[len(raw) - width * height * 4:]
-    columns = range(40, width - 40, 4)
+    # Android 9 captures the emulator's own, smaller screen, with the app shrunk to fit in the middle.
+    scale = min(width / WIDTH, height / HEIGHT)
+    side, above = (width - WIDTH * scale) / 2, (height - HEIGHT * scale) / 2
+    columns = range(int(side + 40 * scale), int(width - side - 40 * scale), 4)
     best = run = 0
     bottom = 0
     for y in range(height):
@@ -104,7 +107,7 @@ def stop_button():
         run = run + 1 if hits > len(columns) * 0.45 else 0  # the label covers the rest, more so with large text
         if run > best:
             best, bottom = run, y
-    return (width // 2, bottom - best // 2) if best >= 60 else None
+    return (WIDTH // 2, int((bottom - best / 2 - above) / scale)) if best >= 60 * scale else None
 
 
 def dark_at_the_bottom():
