@@ -11,6 +11,7 @@ It clears WakeWord's data and sets a PIN, so it refuses to run on anything but a
 What it can't tell you: how the voice sounds, or whether a real phone's battery saver interferes.
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -734,8 +735,10 @@ def natural_voice():
 def phone_file():
     """The very file people install. This emulator translates its code, which is slow, so the alarm says very little."""
     make_alarm(phrase='Wake up')
-    made = wait_for(clips, 420, every=3)
-    print('the natural voice', 'was made' if made else 'was still being made after 7 minutes, so it could not be checked here')
+    # The app also made a clip of the words it suggested, so look for this one: see file() in NaturalVoice.kt.
+    clip = hashlib.sha256(b'1|0|Wake up').hexdigest()[:32] + '.wav'
+    made = wait_for(lambda: clip in clips(), 480, every=3)
+    print('the natural voice', 'was made' if made else f'was still being made after 8 minutes, so the phone speaks instead (clips so far: {len(clips())})')
     report('the app is still running', shell(f'pidof {PACKAGE}').strip())
     leave_app(kill=True)
     screen_off()
