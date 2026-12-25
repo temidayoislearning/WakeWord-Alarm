@@ -17,7 +17,7 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 - `lib/alarmNotifications.ts`: schedules an alarm and all its hidden parts; falls back to JS notifications when native alarms are unavailable.
 - `lib/`: `sleepIn` (later weekends), `sunriseGlow` (gradual wake), `earlyRing` (rain or snow), `nap`, `weather`, `windDown`, `routine`, `sleepLog` (stats), `bedtimeReminders`, `voiceModes`.
 - `modules/wakeword-alarms/`: local Expo module. Android Kotlin: `WakeWordAlarmsModule.kt` (JS API), `WakeWordAlarmReceiver.kt` (alarm fires, restore after restart), `WakeWordAlarmAudioService.kt` (foreground service that sounds), `Ringing.kt` (what is sounding now), `WakeWordAlarmsPackage.kt` (ring screen over the lock screen), `SunriseGlowActivity.kt`, `SoftSurf.kt`, `WeatherLine.kt`. iOS Swift uses AlarmKit (iOS 26.1+).
-- `components/SettingsPanel.tsx` (behind the gear on home): colours, privacy policy, version. `lib/about.ts` holds the links. `PRIVACY.md` is the policy Google Play and the app link to: change it whenever the app sends or keeps something new.
+- `components/SettingsPanel.tsx` (behind the gear on home): colours, privacy policy, version. `lib/about.ts` holds the links. `PRIVACY.md` is the policy Google Play and the app link to, on `main`. Until the PRs are merged it is on both `main` and the feature branch: change it in both whenever the app sends or keeps something new.
 - `plugins/withWakeWordNativeAlarms.js`: manifest permissions, service, receivers, glow screen. `NATIVE_ALARMS.md`: platform notes.
 - `scripts/ring_check.py`: rings real alarms on an emulator. `scripts/store_pictures.py`: photographs the app for its Play Store page. `scripts/sign_bundle.sh`: signs a store bundle. `DEVICE_TESTING.md`: what has and hasn't been tested on a real phone.
 
@@ -65,7 +65,7 @@ The first layout put every feature on one page: 76 things to tap for a single al
 ## Next work
 1. Run `DEVICE_TESTING.md` on a real phone and fix what fails.
 2. Merge the PRs in order once the phone tests pass.
-3. Publish: the user has a launch kit (store texts, pictures, answers to Play's questions). Still needed: a public contact address (then set `SUPPORT_EMAIL` in `lib/about.ts`), `PRIVACY.md` on `main` because the app and Play link to it there, and 12 testers for 14 days if the Play account is a new personal one. Ads, subscriptions or a price would need a paid weather plan.
+3. Publish: the user has a launch kit (store texts, pictures, answers to Play's questions). Still needed: a public contact address (then set `SUPPORT_EMAIL` in `lib/about.ts`), and 12 testers for 14 days if the Play account is a new personal one. Ads, subscriptions or a price would need a paid weather plan.
 4. Replace the placeholder `replit.md` with real project notes.
 
 ## Working style
