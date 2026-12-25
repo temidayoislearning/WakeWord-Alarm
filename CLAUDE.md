@@ -53,6 +53,7 @@ The first layout put every feature on one page: 76 things to tap for a single al
 ## Known limits and open risks
 - Libraries add Android permissions of their own (location, camera and files once came in that way). CI compares the APK's permissions with a list in `wakeword-apk.yml`. Block an unwanted one in `app.json`.
 - Notification icons must be a plain white shape (`wakeword_notification.xml`), or Android shows a white square.
+- The app icon is the user's face-and-clock drawing in "Blue dawn" colours. Edit the SVGs in `assets/icon-source/` and export them at 1024 px to `assets/images/`. Android shows only the middle two thirds of the adaptive layers. The startup screen's version is dimmer on purpose: it can light up a dark bedroom.
 - APK signing: every CI test build uses Expo's public default debug key, so a new one should update an older one in place (not yet confirmed on the user's phone). The Play Store version is signed with a private upload key that only the user has, so moving to it means uninstalling the test version once, which deletes its alarms.
 - Alarms will not ring after a restart until the phone is unlocked once (Android storage encryption).
 - If Android's full-screen permission is off, a locked phone shows only a notification; opening the app then shows the ring screen.

@@ -477,6 +477,11 @@ def opens():
     time.sleep(1)
     shows('Back leads home', id='new-alarm')
     report('no error screen', not find(screen(), text='Something went wrong'))
+    shell('input keyevent 3')
+    time.sleep(2)
+    shell(f'input swipe {WIDTH // 2} {int(HEIGHT * .8)} {WIDTH // 2} {int(HEIGHT * .2)} 300')  # every app, with its icon
+    time.sleep(3)
+    photo('app-icon')
 
 
 def repeating():
