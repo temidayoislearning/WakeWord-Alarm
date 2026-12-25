@@ -53,6 +53,28 @@ jobs:
         run: |
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs artifacts/wakeword/apk/arm64-v8a/app-release.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      # Libraries add permissions of their own. The store and its users see all of them, so a new one
+      # has to be a decision: either block it in app.json or add it here.
+      - name: Check that the app asks only for what it uses
+        run: |
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump permissions artifacts/wakeword/apk/arm64-v8a/app-release.apk | grep -o "name='[^']*'" | cut -d"'" -f2 | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" | sort -u > asked.txt
+          sed 's/^/android.permission./' <<'LIST' | sort > expected.txt
+          ACCESS_NETWORK_STATE
+          FOREGROUND_SERVICE
+          FOREGROUND_SERVICE_MEDIA_PLAYBACK
+          INTERNET
+          MODIFY_AUDIO_SETTINGS
+          POST_NOTIFICATIONS
+          RECEIVE_BOOT_COMPLETED
+          RECORD_AUDIO
+          SCHEDULE_EXACT_ALARM
+          USE_EXACT_ALARM
+          USE_FULL_SCREEN_INTENT
+          VIBRATE
+          WAKE_LOCK
+          LIST
+          diff expected.txt asked.txt && echo "Permissions are as expected"
       - uses: actions/upload-artifact@v4
         with:
           name: WakeWord-Android-preview

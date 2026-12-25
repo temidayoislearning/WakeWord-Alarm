@@ -103,7 +103,7 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
         .setSound(android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
     }
     val notification = builder
-      .setSmallIcon(context.applicationInfo.icon)
+      .setSmallIcon(R.drawable.wakeword_notification)
       .setContentTitle("WakeWord alarm")
       .setContentText(phrase)
       .setCategory(Notification.CATEGORY_ALARM)
@@ -249,7 +249,7 @@ internal fun postMissedAlarmNotification(context: Context, id: String, phrase: S
   val open = PendingIntent.getActivity(context, ("missed-$id").hashCode(), ringIntentFor(context, id).apply { data = null; action = Intent.ACTION_MAIN }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, channelId) else Notification.Builder(context)
   val notification = builder
-    .setSmallIcon(context.applicationInfo.icon)
+    .setSmallIcon(R.drawable.wakeword_notification)
     .setContentTitle("Missed WakeWord alarm")
     .setContentText(phrase)
     .setAutoCancel(true)

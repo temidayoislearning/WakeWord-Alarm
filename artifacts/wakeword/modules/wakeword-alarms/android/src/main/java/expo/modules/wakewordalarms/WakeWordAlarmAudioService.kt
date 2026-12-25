@@ -83,7 +83,7 @@ class WakeWordAlarmAudioService : Service() {
     }
     val open = PendingIntent.getActivity(this, id.hashCode(), ringIntentFor(this, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, channelId) else Notification.Builder(this)
-    val notification = builder.setSmallIcon(applicationInfo.icon)
+    val notification = builder.setSmallIcon(R.drawable.wakeword_notification)
       .setContentTitle("WakeWord alarm")
       .setContentText(phrase)
       .setCategory(Notification.CATEGORY_ALARM)

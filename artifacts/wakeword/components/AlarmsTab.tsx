@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 
 import { BigButton, IconButton, TextButton } from '@/components/Buttons';
-import { ThemePanel } from '@/components/ThemePanel';
+import { SettingsPanel } from '@/components/SettingsPanel';
 import { useColors } from '@/hooks/useColors';
 import { useScreenInsets } from '@/hooks/useScreenInsets';
 import { clockLabel, extrasOf, formatClock, formatCountdown, formatDays, period, timeGreeting, type WakeAlarm } from '@/lib/alarm';
@@ -29,7 +29,7 @@ export function AlarmsTab({ alarms, next, earlyRings, nap, now, onNew, onEdit, o
   const colors = useColors();
   const insets = useScreenInsets();
   const { height } = useWindowDimensions();
-  const [themeOpen, setThemeOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const empty = alarms.length === 0;
   const napEnd = nap ? new Date(nap.endsAt) : null;
 
@@ -41,9 +41,9 @@ export function AlarmsTab({ alarms, next, earlyRings, nap, now, onNew, onEdit, o
             <Ionicons name="volume-high" size={17} color={colors.primaryForeground} />
           </View>
           <Text style={[styles.brandName, { color: colors.foreground }]}>wakeword</Text>
-          <IconButton filled icon="droplet" label={themeOpen ? 'Close colours' : 'Colours'} onPress={() => setThemeOpen(!themeOpen)} testID="theme-button" />
+          <IconButton filled icon="settings" label={settingsOpen ? 'Close settings' : 'Settings'} onPress={() => setSettingsOpen(!settingsOpen)} testID="settings-button" />
         </View>
-        {themeOpen ? <ThemePanel /> : null}
+        {settingsOpen ? <SettingsPanel /> : null}
 
         <View style={styles.greeting}>
           <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>{timeGreeting(now.getHours())}</Text>

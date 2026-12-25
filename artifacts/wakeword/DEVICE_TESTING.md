@@ -37,7 +37,7 @@ your phone's battery saver let the alarm through overnight, and does an update k
 3. Write down the phone model, Android version and build (CI run number).
 
 ## Where things are
-- **Alarms** (home): your alarms. Tap one to change, test or delete it. Colours: the droplet.
+- **Alarms** (home): your alarms. Tap one to change, test or delete it. Colours and the privacy policy: the gear.
 - **Inside an alarm:** time, words and days. **Voice** has the natural voices, your phone's voices
   (language, accent, energy) and your own recording. **More options** has snooze, wake gently,
   weather and weekend sleep-in.
@@ -95,7 +95,7 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | T2 | Time wheel | New alarm: spin the hours and minutes, tap a number beside the chosen one, switch AM/PM. It moves smoothly, stops exactly on a number, and the saved alarm shows that time | ⬜ | |
 | T3 | Tap to edit | Tap an alarm: it opens with its details filled in. Change something and press Back: it asks before leaving | ⬜ | |
 | T4 | Words | Another idea changes the words, Listen says them. Type your own: the keyboard doesn't cover the box | ⬜ | |
-| T5 | Each theme | Droplet: try Lavender, Sunrise, Ocean, Forest. Is all text easy to read? | ⬜ | |
+| T5 | Each theme | Gear: try Lavender, Sunrise, Ocean, Forest. Is all text easy to read? | ⬜ | |
 | T6 | Light / Dark / Auto | Try each; Auto follows the phone's dark mode setting | ⬜ | |
 | T7 | Status bar readable | Clock and battery icons at the top visible in light and dark | ⬜ | |
 | T8 | Theme remembered | Pick a theme, close the app fully, reopen | ⬜ | |

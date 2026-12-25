@@ -49,7 +49,7 @@ export async function ensureAlarmNotificationsAllowed() {
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 350, 180, 350],
       sound: 'default',
-      lightColor: '#E66B4E',
+      lightColor: '#6C3FCB',
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       bypassDnd: false,
     });

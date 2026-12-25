@@ -1,17 +1,20 @@
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Chips } from '@/components/Choices';
+import { TextButton } from '@/components/Buttons';
+import { Chips, Help } from '@/components/Choices';
 import { THEMES, type Appearance, type ThemeId } from '@/constants/colors';
 import { useColors, useThemeSettings } from '@/hooks/useColors';
+import { APP_VERSION, PRIVACY_URL, SUPPORT_EMAIL } from '@/lib/about';
 
-export function ThemePanel() {
+/** Colours, and the few things that belong to the whole app. */
+export function SettingsPanel() {
   const colors = useColors();
   const { themeId, appearance, setThemeId, setAppearance } = useThemeSettings();
   return (
-    <View style={[styles.panel, { backgroundColor: colors.card, borderColor: colors.border }]} testID="theme-panel">
+    <View style={[styles.panel, { backgroundColor: colors.card, borderColor: colors.border }]} testID="settings-panel">
       <View style={styles.swatches}>
         {(Object.keys(THEMES) as ThemeId[]).map((id) => (
           <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected: themeId === id, checked: themeId === id }} accessibilityLabel={`${THEMES[id].label} theme`} testID={`theme-${id}`}
@@ -29,6 +32,13 @@ export function ThemePanel() {
           { value: 'light', label: 'Light' },
           { value: 'dark', label: 'Dark' },
         ]} />
+      <View style={styles.links}>
+        <TextButton label="Privacy policy" onPress={() => void Linking.openURL(PRIVACY_URL).catch(() => undefined)} testID="privacy-policy" />
+        {SUPPORT_EMAIL ? (
+          <TextButton label="Get help" onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=WakeWord%20${APP_VERSION}`).catch(() => undefined)} testID="get-help" />
+        ) : null}
+        <Help>Version {APP_VERSION}</Help>
+      </View>
     </View>
   );
 }
@@ -39,4 +49,5 @@ const styles = StyleSheet.create({
   item: { alignItems: 'center', gap: 6, minWidth: 56 },
   swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+  links: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
 });

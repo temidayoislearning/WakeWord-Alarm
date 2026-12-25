@@ -17,6 +17,7 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 - `lib/alarmNotifications.ts`: schedules an alarm and all its hidden parts; falls back to JS notifications when native alarms are unavailable.
 - `lib/`: `sleepIn` (later weekends), `sunriseGlow` (gradual wake), `earlyRing` (rain or snow), `nap`, `weather`, `windDown`, `routine`, `sleepLog` (stats), `bedtimeReminders`, `voiceModes`.
 - `modules/wakeword-alarms/`: local Expo module. Android Kotlin: `WakeWordAlarmsModule.kt` (JS API), `WakeWordAlarmReceiver.kt` (alarm fires, restore after restart), `WakeWordAlarmAudioService.kt` (foreground service that sounds), `Ringing.kt` (what is sounding now), `WakeWordAlarmsPackage.kt` (ring screen over the lock screen), `SunriseGlowActivity.kt`, `SoftSurf.kt`, `WeatherLine.kt`. iOS Swift uses AlarmKit (iOS 26.1+).
+- `components/SettingsPanel.tsx` (behind the gear on home): colours, privacy policy, version. `lib/about.ts` holds the links. `PRIVACY.md` is the policy Google Play and the app link to: change it whenever the app sends or keeps something new.
 - `plugins/withWakeWordNativeAlarms.js`: manifest permissions, service, receivers, glow screen. `NATIVE_ALARMS.md`: platform notes.
 - `scripts/ring_check.py`: rings real alarms on an emulator. `DEVICE_TESTING.md`: what has and hasn't been tested on a real phone.
 
@@ -47,6 +48,8 @@ The first layout put every feature on one page: 76 things to tap for a single al
 - An emulator can't show that the voice is audible, or how a phone maker's battery saver behaves. Only one background alarm has been heard on a real phone (8 Nov). Report tested and untested separately.
 
 ## Known limits and open risks
+- Libraries add Android permissions of their own (location, camera and files once came in that way). CI compares the APK's permissions with a list in `wakeword-apk.yml`. Block an unwanted one in `app.json`.
+- Notification icons must be a plain white shape (`wakeword_notification.xml`), or Android shows a white square.
 - APK signing: every CI build uses Expo's public default debug key, so a new build should update an older CI build in place (not yet confirmed on the user's phone). A Play Store release needs its own private key, and switching means one uninstall.
 - Alarms will not ring after a restart until the phone is unlocked once (Android storage encryption).
 - If Android's full-screen permission is off, a locked phone shows only a notification; opening the app then shows the ring screen.
