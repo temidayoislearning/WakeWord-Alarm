@@ -991,17 +991,19 @@ def language():
         hold_to_stop(spot)
 
 
-def translations(*codes):
+def translations(codes, phrases):
     """No checks: prints what Google makes of words people might type, for someone to read. Not part of
     every build, because each language is a download: add it to wakeword-apk.yml when the wording changes."""
     start_app(MONDAY.replace(hour=6, minute=30))
     tap(scroll_to(id='new-alarm'))
-    for phrase in ('Wake up! You will be late for school', 'Get up now'):
+    for phrase in phrases:
         type_words(phrase)
         print(f'WORDS {phrase}')
         for code in codes:
             try:
                 pick_language(code)
+                if find(screen(), id='left-over'):
+                    print('the app says a part was left as it was')
             except RuntimeError as missing:
                 print(f'{code}: {missing}')
                 shell('input keyevent 4')
@@ -1047,9 +1049,9 @@ SCENARIOS = {
     'repeating': repeating, 'one-time': one_time, 'one-time-no-pin': one_time_no_pin, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,
-    'translations-1': lambda: translations('ar', 'bg', 'hr', 'cs', 'da', 'nl', 'et', 'fi', 'fr', 'de'),
-    'translations-2': lambda: translations('el', 'hi', 'hu', 'id', 'it', 'ja', 'ko', 'lv', 'lt', 'pl'),
-    'translations-3': lambda: translations('pt', 'ro', 'ru', 'sk', 'sl', 'es', 'sv', 'tr', 'uk', 'vi'),
+    'translations-spanish-1': lambda: translations(['es'], ['Wake up! You will be late for school', 'You will be late for work', 'Drink some water', 'Call mom at 9', 'You have a meeting at 10', 'Do not be late', 'It is Monday. You can do this!']),
+    'translations-spanish-2': lambda: translations(['es'], ['Go to work', 'Time for the gym', 'Gym time!', 'Good morning my love, breakfast is ready', 'Feed the dog and take out the trash', 'Today is a beautiful day', 'Do not forget your exam']),
+    'translations-more': lambda: translations(['fr', 'de', 'ru', 'pt'], ['You promised. Gym time!', 'Drink some water', 'Do not forget your exam. You can do this!']),
 }
 
 if __name__ == '__main__':

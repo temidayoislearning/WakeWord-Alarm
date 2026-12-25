@@ -22,7 +22,7 @@ import {
   extrasOf, formatCountdown, minutesUntil, PHRASE_LIMIT, REPEAT_DAYS, repeatChoice, WEEKDAYS,
   type AlarmDraft, type RepeatChoice, type WakeAlarm,
 } from '@/lib/alarm';
-import { byGoogle, canTranslateInto, languageName, languageOf, voiceIn } from '@/lib/language';
+import { byGoogle, canTranslateInto, languageName, languageOf, leftOver, voiceIn, wholeSentences } from '@/lib/language';
 import { naturalVoiceOf, prepareNaturalVoice } from '@/lib/naturalVoices';
 import { PHRASE_IDEAS } from '@/lib/phrases';
 import { schedulingParts } from '@/lib/sleepIn';
@@ -246,6 +246,7 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, langua
             <View style={styles.translated} testID="translated">
               {byGoogle(draft) ? <TranslatedByGoogle /> : null}
               <Help>From “{draft.original}”</Help>
+              {leftOver(wholeSentences(draft.original), draft.phrase).length ? <Problem testID="left-over">Google left part of this as it was. Change it yourself, or try other words.</Problem> : null}
             </View>
           ) : null}
           {wordsLanguage && !translator.busy && !translator.problem ? (

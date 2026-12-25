@@ -77,6 +77,33 @@ export function wholeSentences(words: string) {
     .replace(/(^|[.!?;:]\s*)(?:please )?(?:rise and shine|(wake|get) up)(?=\s*(?:now\b|[.!?,;:]|$))/gi, (_, before: string, verb?: string) => `${before}It is time to ${verb?.toLowerCase() ?? 'wake'} up`);
 }
 
+const bare = (sentence: string) => sentence.trim().replace(/[.!?]+$/, '');
+
+/** Sentences that came back from the translator just as they went in, which happens now and then. */
+export function leftOver(before: string, after: string) {
+  const seen = after.toLowerCase();
+  return (before.match(/[^.!?]+[.!?]*/g) ?? []).map((sentence) => sentence.trim()).filter((sentence) => /\s/.test(sentence) && seen.includes(bare(sentence).toLowerCase()));
+}
+
+/** Translates words the phone has the language for, and asks again, a little differently, for any sentence that was left as it was. */
+async function insist(words: string, translated: string, code: string, inUse: string[]) {
+  let result = translated;
+  for (const sentence of leftOver(words, translated)) {
+    const plain = bare(sentence);
+    const others = [`${plain}.`, `${plain}!`, plain, plain.replace(/\b(I|you|he|she|it|we|they) will\b/i, "$1'll"), plain.replace(/\b(I|you|he|she|it|we|they)[’']ll\b/i, '$1 will')];
+    for (const other of others.filter((each, at) => each !== sentence && others.indexOf(each) === at)) {
+      const again = await translate(other, code, 'never', inUse).catch(() => null);
+      if (!again || again.problem || leftOver(plain, again.text).length) continue;
+      const at = result.toLowerCase().indexOf(plain.toLowerCase());
+      const [, mark, rest] = /^([.!?]*)([^]*)$/.exec(result.slice(at + plain.length)) as RegExpExecArray;
+      const said = again.text.trim();
+      result = `${result.slice(0, at)}${said}${/[.!?。！？।]$/.test(said) ? '' : mark}${rest}`;
+      break;
+    }
+  }
+  return result;
+}
+
 export type InLanguage = { change: Partial<AlarmDraft>; problem?: undefined } | { change?: undefined; problem: TranslationProblem };
 
 /** What has to change for an alarm to speak `code`: the voice, and its words if they are in another language. */
@@ -87,11 +114,13 @@ export async function inLanguage(draft: AlarmDraft, code: string, voices: Device
   const own = ownPhrase(words, code);
   if (own) return { change: { ...voice, phrase: own, original: own === words ? undefined : words } };
   if (!words.trim() || !canTranslateInto(code)) return { change: { ...voice, phrase: words, original: undefined } };
-  const result = await translate(wholeSentences(words.trim()), code, mobileData ? 'always' : 'wifi', inUse);
+  const asked = wholeSentences(words.trim());
+  const result = await translate(asked, code, mobileData ? 'always' : 'wifi', inUse);
   if (result.problem) return { problem: result.problem };
   if (code !== 'en') void prepareNapWords(code, inUse);
   // They may have been in that language all along.
-  return { change: result.from === code ? { ...voice, phrase: words, original: undefined } : { ...voice, phrase: result.text.trim(), original: words } };
+  if (result.from === code) return { change: { ...voice, phrase: words, original: undefined } };
+  return { change: { ...voice, phrase: await insist(asked, result.text.trim(), code, inUse), original: words } };
 }
 
 const NAP_WORDS_KEY = 'wakeword.nap-words.v1';
