@@ -144,6 +144,11 @@ jobs:
             api: 29
           - scenario: one-time
             api: 30
+          - scenario: one-time-no-pin
+            api: 29
+          - scenario: one-time-no-pin
+            api: 36
+            image: google_apis
           - scenario: one-time
             api: 31
           - scenario: one-time

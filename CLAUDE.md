@@ -56,7 +56,7 @@ The first layout put every feature on one page: 76 things to tap for a single al
 - APK signing: every CI test build uses Expo's public default debug key, so a new one should update an older one in place (not yet confirmed on the user's phone). The Play Store version is signed with a private upload key that only the user has, so moving to it means uninstalling the test version once, which deletes its alarms.
 - Alarms will not ring after a restart until the phone is unlocked once (Android storage encryption).
 - If Android's full-screen permission is off, a locked phone shows only a notification; opening the app then shows the ring screen.
-- Android 11 and older can leave the screen dark when an alarm opens the ring screen, so the audio service lights it after 1.5 seconds (`lightScreen`). Android 14 and newer don't allow that, and don't need it.
+- Android 11 and older can leave the screen dark when an alarm opens the ring screen, so `lightScreen` switches it on. Never light the screen before the ring screen is open: with the screen on and no PIN, Android shows an alarm only as a small notification (that is also why the sunrise glow opens the ring screen itself).
 - Phone voices come from the phone's TTS engine. Quality and availability vary, and the phrase is never translated. The online-voice disclosure must stay.
 - Natural voices add about 130 MB to the app. They read letters, not meaning: `speakable.ts` writes out shorthand for them, and 5 steps instead of 10 makes them drop words. Six of the ten voices are offered; some of the others dropped words in testing. Supertone no longer develops the model.
 - Weather comes from Open-Meteo: free for non-commercial use only, and it must be credited in the app.

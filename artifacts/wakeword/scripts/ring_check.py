@@ -491,11 +491,16 @@ def repeating():
     report('the lock screen is back', not any(node.get('package') == PACKAGE for node in screen()))
 
 
-def one_time():
+def one_time_no_pin():
+    """'Once' alarm, app closed, screen off, no PIN."""
+    one_time(pin=False)
+
+
+def one_time(pin=True):
     """'Once' alarm, app closed, PIN lock."""
     make_alarm(once=True)
     leave_app(kill=True)
-    screen_off()
+    screen_off(pin)
     ring_at(MONDAY.replace(hour=7))
     spot = expect_ring_screen('ring screen shows for a one-time alarm')
     photo('one-time')
@@ -883,7 +888,7 @@ SCENARIOS = {
     'natural-voice': natural_voice, 'natural-voice-missing': natural_voice_missing, 'natural-voice-weather': natural_voice_weather,
     'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone, 'phone-file': phone_file,
     'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
-    'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
+    'repeating': repeating, 'one-time': one_time, 'one-time-no-pin': one_time_no_pin, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,
 }

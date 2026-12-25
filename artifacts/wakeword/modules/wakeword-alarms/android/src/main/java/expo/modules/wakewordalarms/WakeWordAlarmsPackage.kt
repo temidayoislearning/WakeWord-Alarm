@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.WindowManager
 import expo.modules.core.interfaces.Package
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
@@ -67,4 +68,18 @@ internal fun applyRingOverLockScreen(activity: Activity, on: Boolean) {
     val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
     if (on) activity.window.addFlags(flags) else activity.window.clearFlags(flags)
   }
+  if (on) lightScreen(activity)
+}
+
+/**
+ * The flag above should switch the screen on, but Android 11 and older can leave it dark. This waits for
+ * the ring screen to be open: with the screen on and no PIN, Android doesn't open it, and shows the alarm
+ * as a small notification.
+ */
+private fun lightScreen(context: Context) {
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
+  val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+  if (power.isInteractive) return
+  @Suppress("DEPRECATION")
+  runCatching { power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "WakeWord:screen").acquire(10_000L) }
 }
