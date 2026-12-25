@@ -19,14 +19,16 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 - `modules/wakeword-alarms/`: local Expo module. Android Kotlin: `WakeWordAlarmsModule.kt` (JS API), `WakeWordAlarmReceiver.kt` (alarm fires, restore after restart), `WakeWordAlarmAudioService.kt` (foreground service that sounds), `Ringing.kt` (what is sounding now), `WakeWordAlarmsPackage.kt` (ring screen over the lock screen), `SunriseGlowActivity.kt`, `SoftSurf.kt`, `WeatherLine.kt`. iOS Swift uses AlarmKit (iOS 26.1+).
 - `components/SettingsPanel.tsx` (behind the gear on home): colours, privacy policy, version. `lib/about.ts` holds the links. `PRIVACY.md` is the policy Google Play and the app link to: change it whenever the app sends or keeps something new.
 - `plugins/withWakeWordNativeAlarms.js`: manifest permissions, service, receivers, glow screen. `NATIVE_ALARMS.md`: platform notes.
-- `scripts/ring_check.py`: rings real alarms on an emulator. `DEVICE_TESTING.md`: what has and hasn't been tested on a real phone.
+- `scripts/ring_check.py`: rings real alarms on an emulator. `scripts/store_pictures.py`: photographs the app for its Play Store page. `scripts/sign_bundle.sh`: signs a store bundle. `DEVICE_TESTING.md`: what has and hasn't been tested on a real phone.
 
 ## How the Android alarm works
-`AlarmManager.setAlarmClock` fires the receiver, which starts a foreground service. What sounds, in order: the user's recording; the natural voice's clip; the phone's own voice (TTS), when there is no clip or the user chose it; and the default alarm tone, if TTS fails or has not started within 8 seconds. Alarms are restored after a restart, a clock change, an update, and whenever the app opens (a force stop deletes them).
+`AlarmManager.setAlarmClock` fires the receiver, which starts a foreground service. What sounds, in order: the user's recording; the natural voice's clip; the phone's own voice (TTS), when there is no clip or the user chose it; the phone's alarm tone, if TTS fails or has not started within 8 seconds; and WakeWord's own tone (`res/raw/wakeword_tone.wav`), if the phone's is "None" or can't be read. Alarms are restored after a restart, a clock change, an update, and whenever the app opens (a force stop deletes them).
 
 One alarm can be several native alarms, told apart by id: `<id>~weekend`, `<id>~glow` (silent), `<id>~early` (extra ring for rain or snow). A nap is `wakeword-nap`; a test ring is `test-<id>`.
 
-**Natural voices are never made while an alarm rings**, because that takes seconds and about 200 MB of memory. The clip is made while the alarm is being edited or saved, and filled in a few seconds after the app opens if it is missing. Ringing only plays the file. The weather is therefore read by the phone's own voice, in a pause of the looping clip.
+The service's type is `systemExempted`, which Android keeps for exact alarms. Google Play reviews `mediaPlayback` as sound that someone starts by hand, so that type is for the wind-down sounds, and for ringing only a fallback. Android 17 silences an app that sounds in the background without a foreground service, and gives no error.
+
+**Natural voices are never made while an alarm rings**, because that takes seconds and about 200 MB of memory. The clip is made while the alarm is being edited or saved, and filled in a few seconds after the app opens if it is missing. Ringing only plays the file. If making a clip crashes the app, no more are made for a day: after two crashes in a row Android may stop starting the app for its alarms. The weather is therefore read by the phone's own voice, in a pause of the looping clip.
 
 ## Rules that protect the alarm
 - **Stop exists only on the ring screen.** So whenever the phone is sounding, the ring screen must be up with Stop fully visible. The app asks the phone what is sounding (`getRingingAlarm`). Never decide it from the saved alarms (a one-time alarm is already off when the app opens) or from the launch link (Android replays old ones).
@@ -44,13 +46,14 @@ The first layout put every feature on one page: 76 things to tap for a single al
 
 ## Testing
 - `pnpm install`, `pnpm run typecheck`. A web export with Playwright is good for layout, not for alarms.
-- CI on each PR push: builds the APK and runs `ring_check.py` on Android 15 emulators (first use, app closed, PIN lock, snooze, naps, restart, force stop, small screen). It finds things by `testID`, so rename those in both places. The iOS compile is often cancelled because GitHub has no free Mac; that is not a code failure.
+- CI on each PR push: builds the APK and runs `ring_check.py`, mostly on Android 15 emulators (first use, app closed, PIN lock, snooze, naps, restart, force stop, small screen), and a few alarms on Android 8 to 17. Only one check runs the phone's file; the others run the same app built for emulators. It finds things by `testID`, so rename those in both places. The iOS compile is often cancelled because GitHub has no free Mac; that is not a code failure.
+- The label `play-store` on a PR builds the store bundle (`wakeword-store.yml`), tests it as Play delivers it, and takes the store pictures. Remove the label and add it again to repeat.
 - An emulator can't show that the voice is audible, or how a phone maker's battery saver behaves. Only one background alarm has been heard on a real phone (8 Nov). Report tested and untested separately.
 
 ## Known limits and open risks
 - Libraries add Android permissions of their own (location, camera and files once came in that way). CI compares the APK's permissions with a list in `wakeword-apk.yml`. Block an unwanted one in `app.json`.
 - Notification icons must be a plain white shape (`wakeword_notification.xml`), or Android shows a white square.
-- APK signing: every CI build uses Expo's public default debug key, so a new build should update an older CI build in place (not yet confirmed on the user's phone). A Play Store release needs its own private key, and switching means one uninstall.
+- APK signing: every CI test build uses Expo's public default debug key, so a new one should update an older one in place (not yet confirmed on the user's phone). The Play Store version is signed with a private upload key that only the user has, so moving to it means uninstalling the test version once, which deletes its alarms.
 - Alarms will not ring after a restart until the phone is unlocked once (Android storage encryption).
 - If Android's full-screen permission is off, a locked phone shows only a notification; opening the app then shows the ring screen.
 - Phone voices come from the phone's TTS engine. Quality and availability vary, and the phrase is never translated. The online-voice disclosure must stay.
@@ -61,7 +64,7 @@ The first layout put every feature on one page: 76 things to tap for a single al
 ## Next work
 1. Run `DEVICE_TESTING.md` on a real phone and fix what fails.
 2. Merge the PRs in order once the phone tests pass.
-3. Before any public release: a private signing key, Play's declarations (full-screen alarms, foreground service), a privacy policy, 12 testers for 14 days if the Play account is a new personal one, a weather plan that allows commercial use, and the voice model in an install-time asset pack (Play limits the base app's size).
+3. Publish: the user has a launch kit (store texts, pictures, answers to Play's questions). Still needed: a public contact address (then set `SUPPORT_EMAIL` in `lib/about.ts`), `PRIVACY.md` on `main` because the app and Play link to it there, and 12 testers for 14 days if the Play account is a new personal one. Ads, subscriptions or a price would need a paid weather plan.
 4. Replace the placeholder `replit.md` with real project notes.
 
 ## Working style
