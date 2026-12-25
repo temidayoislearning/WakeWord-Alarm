@@ -31,10 +31,15 @@ export function naturalVoiceName(id: number) {
   return NATURAL_VOICES.find((voice) => voice.id === id)?.name ?? 'Natural';
 }
 
-type Speaks = { phrase: string; naturalVoice?: number | null; recordingUri?: string };
+/** What the voices speak, by the codes the model knows. A speech recogniser understood each one, Hindi only in part. */
+export const NATURAL_LANGUAGES = new Set(NATURAL_VOICES_AVAILABLE ? [
+  'en', 'ar', 'bg', 'cs', 'da', 'de', 'el', 'es', 'et', 'fi', 'fr', 'hi', 'hr', 'hu', 'id', 'it', 'ja', 'ko', 'lt', 'lv', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'tr', 'uk', 'vi',
+] : []);
+
+type Speaks = { phrase: string; naturalVoice?: number | null; recordingUri?: string; language?: string };
 
 /** The natural voice this alarm really uses, or null for a phone voice or a recording. */
-export function naturalVoiceOf(alarm: Speaks) {
+export function naturalVoiceOf(alarm: Pick<Speaks, 'naturalVoice' | 'recordingUri'>) {
   return NATURAL_VOICES_AVAILABLE && !alarm.recordingUri && typeof alarm.naturalVoice === 'number' ? alarm.naturalVoice : null;
 }
 
@@ -45,14 +50,14 @@ function phoneIsEnglish() {
 /** Makes the clip for this alarm's words unless the phone has it already. Null if it can't be made. */
 export async function prepareNaturalVoice(alarm: Speaks): Promise<string | null> {
   const voice = naturalVoiceOf(alarm);
-  const spoken = speakable(alarm.phrase, phoneIsEnglish());
+  const spoken = speakable(alarm.phrase, !alarm.language && phoneIsEnglish());
   if (voice === null || !spoken) return null;
-  return makeNaturalVoice(alarm.phrase.trim(), spoken, voice).catch(() => null);
+  return makeNaturalVoice(alarm.phrase.trim(), spoken, voice, alarm.language).catch(() => null);
 }
 
 /** Makes any clip that is missing, one at a time, then clears out clips no alarm needs any more. */
 export async function refreshNaturalVoices(alarms: Speaks[]) {
   const wanted = alarms.filter((alarm) => naturalVoiceOf(alarm) !== null);
   for (const alarm of wanted) await prepareNaturalVoice(alarm);
-  await keepNaturalVoices(wanted.map((alarm) => ({ phrase: alarm.phrase, voice: alarm.naturalVoice as number }))).catch(() => undefined);
+  await keepNaturalVoices(wanted.map((alarm) => ({ phrase: alarm.phrase, voice: alarm.naturalVoice as number, language: alarm.language }))).catch(() => undefined);
 }

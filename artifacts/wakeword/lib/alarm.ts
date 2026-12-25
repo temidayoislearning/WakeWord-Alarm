@@ -6,7 +6,12 @@ export type WakeAlarm = {
   id: string;
   hour: number;
   minute: number;
+  /** What the alarm says, in the language it says it in. */
   phrase: string;
+  /** The words as they were typed, if `phrase` is an unchanged translation of them. */
+  original?: string;
+  /** The language picked for this alarm (lib/language.ts). Missing: English, or whatever was typed. */
+  language?: string;
   /** A natural voice (lib/naturalVoices.ts). Null: the user prefers a phone voice. Missing: saved
       before natural voices existed, and still rings in its phone voice. */
   naturalVoice?: number | null;
@@ -61,10 +66,14 @@ export function nextNaturalVoice(last?: Pick<WakeAlarm, 'naturalVoice' | 'voiceL
   return !last?.voiceLanguage || last.voiceLanguage.toLowerCase().startsWith('en') ? DEFAULT_NATURAL_VOICE : null;
 }
 
-/** A new alarm is ready to save as it is: once, at 7:00. It keeps the voice of the alarm made before it. */
-export function newDraft(voice?: Pick<WakeAlarm, 'naturalVoice' | 'voiceMode' | 'voiceId' | 'voiceLanguage'>): AlarmDraft {
+/**
+ * A new alarm is ready to save as it is: once, at 7:00. It keeps the voice of the alarm made before
+ * it. In another language it keeps the words too, because the ideas are in English.
+ */
+export function newDraft(voice?: Pick<WakeAlarm, 'phrase' | 'original' | 'language' | 'naturalVoice' | 'voiceMode' | 'voiceId' | 'voiceLanguage'>): AlarmDraft {
   return {
-    hour: 7, minute: 0, phrase: PHRASE_IDEAS[0], days: [], naturalVoice: nextNaturalVoice(voice),
+    hour: 7, minute: 0, days: [], naturalVoice: nextNaturalVoice(voice),
+    ...(voice?.language ? { phrase: voice.phrase, original: voice.original, language: voice.language } : { phrase: PHRASE_IDEAS[0] }),
     voiceMode: voice?.voiceMode ?? DEFAULT_VOICE, voiceId: voice?.voiceId, voiceLanguage: voice?.voiceLanguage,
     snoozeMinutes: 5, rampSeconds: 0, glowMinutes: 0, glowSound: true, sayWeather: false, earlyMinutes: 0, sleepInMinutes: 0,
   };

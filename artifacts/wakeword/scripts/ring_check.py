@@ -274,7 +274,7 @@ def make_alarm(once=False, glow=None, early=None, phrase=None):
     tap(scroll_to(id='new-alarm'))
     if phrase:
         tap(scroll_to(id='phrase-input'))
-        shell('input keyevent 123' + ' 67' * 40)  # to the end of the suggested words, then delete them
+        shell('input keyevent' + ' 112' * 40 + ' 67' * 40)  # deletes the suggested words, on both sides of the cursor
         shell(f"input text '{phrase.replace(' ', '%s')}'")
         time.sleep(1)
         photo('keyboard')
@@ -857,10 +857,10 @@ def voice():
     """The phone's own voice. Needs a system image with a speech engine: the phrase is spoken, not a tone."""
     print('speech engines:', shell('cmd package query-services --brief -a android.intent.action.TTS_SERVICE').split())
     make_alarm()
-    for step in ('next-alarm', 'voice-row', 'voice-phone', 'language-selector'):
+    for step in ('next-alarm', 'voice-row', 'voice-phone', 'language-row'):
         tap(scroll_to(id=step))
-    photo('languages')
-    tap(scroll_to(id='language-selector'))
+    report('the language page opens', find(screen(), id='language-en'))
+    tap(scroll_to(id='page-done'))
     tap(scroll_to(id='accent-selector'))
     report('the accents open', find(screen(), id='accent-panel'))
     photo('accents')
@@ -875,6 +875,88 @@ def voice():
     spot = expect_ring_screen('ring screen shows over the PIN lock')
     if spot:
         hold_to_stop(spot)
+
+
+def words():
+    """What the alarm in the editor will say."""
+    return next((node.get('text') or '' for node in screen() if node.get('resource-id') == 'phrase-input'), None)
+
+
+def pick_language(code):
+    """Pick a language next to the words, download it if the phone asks, and return the translated words."""
+    tap(scroll_to(id='language-button'))
+    tap(scroll_to(id=f'language-{code}', swipes=40))
+    started = time.time()
+    while time.time() - started < 240 and not find(screen(), id='phrase-input'):
+        again = find(screen(), id='translation-retry')
+        if again:
+            print('the app says:', [node.get('text') for node in screen() if re.search(r'download|translated|internet|room', node.get('text') or '')])
+            tap(again)
+        time.sleep(1)
+    said = words()
+    print(f'TRANSLATED {code} in {time.time() - started:.0f} s: {said}')
+    return said or ''
+
+
+def language():
+    """Pick another language: the words are translated on the phone, and that is what rings, without internet."""
+    start_app(MONDAY.replace(hour=6, minute=30))
+    tap(scroll_to(id='new-alarm'))
+    english = words()
+    for code in ('fr', 'ar', 'hi', 'sw'):  # to read afterwards whether they are any good
+        try:
+            pick_language(code)
+        except RuntimeError as missing:
+            print(f'{code}: {missing}')
+            shell('input keyevent 4')
+            time.sleep(1)
+    spanish = pick_language('es')
+    report('the words are in Spanish now', spanish != english and re.search(r'd[ií]a|hora|levant|despert', spanish, re.I), spanish)
+    report('Google is credited', wait_for(lambda: find(screen(), id='translated-by-google'), 10))
+    photo('translated')
+    for _ in range(4):  # all four ideas, back to the first
+        before = words()
+        tap(scroll_to(id='phrase-idea'))
+        wait_for(lambda: words() != before, 20)
+        print('IDEA in Spanish:', words())
+    report('the ideas are translated too, and come round again', words() == spanish, words())
+    tap(scroll_to(id='weekdays'))
+    save_alarm()
+    # The clip of these words, read as Spanish: see file() in NaturalVoice.kt.
+    clip = hashlib.sha256(f'1|0|{spanish}|es'.encode()).hexdigest()[:32] + '.wav'
+    if report('the natural voice says it in Spanish', wait_for(lambda: clip in clips(), 180, every=2), f'{len(clips())} clips'):
+        data = subprocess.run(['adb', 'exec-out', f'cat /data/data/{PACKAGE}/files/natural-voice/{clip}'], capture_output=True, timeout=60).stdout
+        text = base64.b64encode(data).decode()
+        for start in range(0, len(text), 3000):
+            print(f'CLIP spanish {text[start:start + 3000]}')
+    shell('svc wifi disable; svc data disable')
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report('the alarm speaks, with no internet', wait_for(lambda: playing('SPEECH', 'MediaPlayer'), 10, every=0.3))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    photo('ring-spanish')
+    if spot:
+        hold_to_stop(spot)
+    shell('input keyevent 224')
+    shell('wm dismiss-keyguard')
+    time.sleep(1)
+    shell(f'input text {PIN}')
+    shell('input keyevent 66')
+    time.sleep(2)
+    open_app()
+    wait_for(lambda: find(screen(), id='new-alarm'), 60)
+    tap(scroll_to(id='new-alarm'))
+    report('the next alarm keeps the language and its words', words() == spanish, words())
+    tap(scroll_to(id='language-button'))
+    tap(scroll_to(id='language-de', swipes=40))
+    offline = wait_for(lambda: find(screen(), id='translation-type'), 30)
+    report('a new language needs internet, and it says so', offline and any('Connect to the internet' in (node.get('text') or '') for node in screen()))
+    photo('no-internet')
+    if offline:
+        tap(offline)
+        time.sleep(3)
+        report('typing it yourself is possible, and it says the words are not German', wait_for(lambda: find(screen(), id='wrong-language') or find(screen(), id='translate-words'), 15))
 
 
 def small_phone():
@@ -911,7 +993,7 @@ def force_stopped():
 SCENARIOS = {
     'natural-voice': natural_voice, 'natural-voice-missing': natural_voice_missing, 'natural-voice-weather': natural_voice_weather,
     'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone, 'phone-file': phone_file,
-    'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
+    'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'language': language, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'one-time-no-pin': one_time_no_pin, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,

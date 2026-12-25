@@ -1,0 +1,95 @@
+/**
+ * An alarm in another language: its words are translated on the phone by Google's translator
+ * (Translate.kt), and a voice that speaks the language says them.
+ *
+ * All of this happens while the alarm is being edited. A ringing alarm only says what was saved.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import type { AlarmDraft, WakeAlarm } from '@/lib/alarm';
+import { NAP_PHRASE } from '@/lib/nap';
+import { DEFAULT_NATURAL_VOICE, NATURAL_LANGUAGES, naturalVoiceOf } from '@/lib/naturalVoices';
+import { canTranslate, translate, type DeviceVoice, type TranslationProblem } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
+
+/** Every language Google can translate, by the code Google uses, with its own name for itself. */
+export const LANGUAGES: Record<string, [name: string, own?: string]> = {
+  en: ['English'], af: ['Afrikaans'], sq: ['Albanian', 'Shqip'], ar: ['Arabic', 'العربية'], be: ['Belarusian', 'Беларуская'], bn: ['Bengali', 'বাংলা'],
+  bg: ['Bulgarian', 'Български'], ca: ['Catalan', 'Català'], zh: ['Chinese', '中文'], hr: ['Croatian', 'Hrvatski'], cs: ['Czech', 'Čeština'], da: ['Danish', 'Dansk'],
+  nl: ['Dutch', 'Nederlands'], eo: ['Esperanto'], et: ['Estonian', 'Eesti'], tl: ['Filipino'], fi: ['Finnish', 'Suomi'], fr: ['French', 'Français'],
+  gl: ['Galician', 'Galego'], ka: ['Georgian', 'ქართული'], de: ['German', 'Deutsch'], el: ['Greek', 'Ελληνικά'], gu: ['Gujarati', 'ગુજરાતી'], ht: ['Haitian Creole', 'Kreyòl ayisyen'],
+  he: ['Hebrew', 'עברית'], hi: ['Hindi', 'हिन्दी'], hu: ['Hungarian', 'Magyar'], is: ['Icelandic', 'Íslenska'], id: ['Indonesian', 'Bahasa Indonesia'], ga: ['Irish', 'Gaeilge'],
+  it: ['Italian', 'Italiano'], ja: ['Japanese', '日本語'], kn: ['Kannada', 'ಕನ್ನಡ'], ko: ['Korean', '한국어'], lv: ['Latvian', 'Latviešu'], lt: ['Lithuanian', 'Lietuvių'],
+  mk: ['Macedonian', 'Македонски'], ms: ['Malay', 'Bahasa Melayu'], mt: ['Maltese', 'Malti'], mr: ['Marathi', 'मराठी'], no: ['Norwegian', 'Norsk'], fa: ['Persian', 'فارسی'],
+  pl: ['Polish', 'Polski'], pt: ['Portuguese', 'Português'], ro: ['Romanian', 'Română'], ru: ['Russian', 'Русский'], sk: ['Slovak', 'Slovenčina'], sl: ['Slovenian', 'Slovenščina'],
+  es: ['Spanish', 'Español'], sw: ['Swahili', 'Kiswahili'], sv: ['Swedish', 'Svenska'], ta: ['Tamil', 'தமிழ்'], te: ['Telugu', 'తెలుగు'], th: ['Thai', 'ไทย'],
+  tr: ['Turkish', 'Türkçe'], uk: ['Ukrainian', 'Українська'], ur: ['Urdu', 'اردو'], vi: ['Vietnamese', 'Tiếng Việt'], cy: ['Welsh', 'Cymraeg'],
+};
+/** Phones use another code than Google for a few languages. */
+const SAME_LANGUAGE: Record<string, string> = { nb: 'no', nn: 'no', fil: 'tl', iw: 'he', in: 'id', cmn: 'zh' };
+
+const baseOf = (tag: string) => tag.split(/[-_]/)[0].toLowerCase();
+
+/** "pt" for "pt-BR", and Google's code where the phone's is different. */
+export function languageCode(tag?: string) {
+  const base = baseOf(tag || 'en');
+  return SAME_LANGUAGE[base] ?? base;
+}
+
+export function languageName(code: string, voices: DeviceVoice[] = []) {
+  return LANGUAGES[code]?.[0] ?? voices.find((voice) => languageCode(voice.language) === code && voice.languageName)?.languageName ?? code.toUpperCase();
+}
+
+export const canTranslateInto = (code: string) => canTranslate() && code in LANGUAGES;
+
+/** The language an alarm speaks. Older alarms never chose one, but their phone voice may have. */
+export function languageOf(alarm: Pick<WakeAlarm, 'language' | 'voiceLanguage' | 'naturalVoice' | 'recordingUri'>) {
+  return alarm.language ?? (naturalVoiceOf(alarm) === null ? languageCode(alarm.voiceLanguage) : 'en');
+}
+
+/** A voice for this alarm that speaks `code`: the kind it has now if that can, otherwise the other kind. */
+export function voiceIn(draft: AlarmDraft, code: string, voices: DeviceVoice[]): Partial<AlarmDraft> {
+  const onPhone = voices.find((voice) => languageCode(voice.language) === code);
+  const natural = NATURAL_LANGUAGES.has(code);
+  const now = naturalVoiceOf(draft);
+  return {
+    language: code === 'en' ? undefined : code,
+    naturalVoice: natural && (now !== null || (!onPhone && code !== 'en')) ? now ?? DEFAULT_NATURAL_VOICE : null,
+    // The phone's voice for this language, which is also the backup for a natural voice. An accent stays if it still fits.
+    ...(languageCode(draft.voiceLanguage) === code ? {} : { voiceId: undefined, voiceLanguage: code === 'en' ? undefined : onPhone ? baseOf(onPhone.language) : code }),
+  };
+}
+
+export type InLanguage = { change: Partial<AlarmDraft>; problem?: undefined } | { change?: undefined; problem: TranslationProblem };
+
+/** What has to change for an alarm to speak `code`: the voice, and its words if they are in another language. */
+export async function inLanguage(draft: AlarmDraft, code: string, voices: DeviceVoice[], { mobileData = false, inUse = [] as string[] } = {}): Promise<InLanguage> {
+  const voice = voiceIn(draft, code, voices);
+  // Always from the words someone typed, never a translation of a translation.
+  const words = draft.original ?? draft.phrase;
+  if (!words.trim() || !canTranslateInto(code)) return { change: { ...voice, phrase: words, original: undefined } };
+  const result = await translate(words.trim(), code, mobileData ? 'always' : 'wifi', inUse);
+  if (result.problem) return { problem: result.problem };
+  const translated = result.text.trim();
+  if (code !== 'en') void prepareNapWords(code, inUse);
+  return { change: { ...voice, phrase: translated, original: translated === words.trim() ? undefined : words } };
+}
+
+const NAP_WORDS_KEY = 'wakeword.nap-words.v1';
+
+/** What a nap says in the language of your alarms. */
+export async function napWords(code: string): Promise<string | null> {
+  try {
+    return (JSON.parse((await AsyncStorage.getItem(NAP_WORDS_KEY)) ?? '{}') as Record<string, string>)[code] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Kept from the moment a language is picked, so starting a nap never waits for a translation. */
+async function prepareNapWords(code: string, inUse: string[]) {
+  if (await napWords(code)) return;
+  const result = await translate(NAP_PHRASE, code, 'never', inUse).catch(() => null);
+  if (!result || result.problem) return;
+  const known = JSON.parse((await AsyncStorage.getItem(NAP_WORDS_KEY).catch(() => null)) ?? '{}') as Record<string, string>;
+  await AsyncStorage.setItem(NAP_WORDS_KEY, JSON.stringify({ ...known, [code]: result.text.trim() })).catch(() => undefined);
+}

@@ -46,26 +46,30 @@ internal object NaturalVoice {
   private var unloading: ScheduledFuture<*>? = null
 
   /** The clip for these words, if this phone has it. Quick enough for a ringing alarm. */
-  fun clip(context: Context, phrase: String, voice: Int): File? =
-    file(context, phrase, voice).takeIf { it.length() > WAV_HEADER }
+  fun clip(context: Context, phrase: String, voice: Int, language: String?): File? =
+    ready(context, phrase, voice, language) ?: ready(context, phrase, voice, null)
+
+  private fun ready(context: Context, phrase: String, voice: Int, language: String?): File? =
+    file(context, phrase, voice, language).takeIf { it.length() > WAV_HEADER }
 
   /**
    * Makes the clip unless the phone already has it, then calls [done] with it, or with null if it
    * can't be made. [spoken] is [phrase] with shorthand written out for the voice (lib/speakable.ts).
+   * [language] is the one the words are in, if someone chose it. Otherwise the voice works it out.
    */
-  fun make(context: Context, phrase: String, spoken: String, voice: Int, done: (File?) -> Unit) {
+  fun make(context: Context, phrase: String, spoken: String, voice: Int, language: String?, done: (File?) -> Unit) {
     val app = context.applicationContext
     worker.execute {
-      done(clip(app, phrase, voice) ?: runCatching { create(app, file(app, phrase, voice), spoken, voice) }
+      done(ready(app, phrase, voice, language) ?: runCatching { create(app, file(app, phrase, voice, language), spoken, voice, language) }
         .onFailure { Log.w(TAG, "could not make a clip", it) }.getOrNull())
     }
   }
 
   /** Deletes clips that no alarm uses any more. Recent ones stay: an alarm may be being edited. */
-  fun keepOnly(context: Context, wanted: List<Pair<String, Int>>) {
+  fun keepOnly(context: Context, wanted: List<Triple<String, Int, String?>>) {
     val app = context.applicationContext
     worker.execute {
-      val names = wanted.map { (phrase, voice) -> file(app, phrase, voice).name }.toSet()
+      val names = wanted.map { (phrase, voice, language) -> file(app, phrase, voice, language).name }.toSet()
       val yesterday = System.currentTimeMillis() - DAY_MS
       folder(app).listFiles()?.filter { it.name.substringBefore(".wav") + ".wav" !in names && it.lastModified() < yesterday }?.forEach { it.delete() }
     }
@@ -73,12 +77,13 @@ internal object NaturalVoice {
 
   private fun folder(context: Context) = File(context.filesDir, FOLDER)
 
-  private fun file(context: Context, phrase: String, voice: Int): File {
-    val key = MessageDigest.getInstance("SHA-256").digest("$VERSION|$voice|${phrase.trim()}".toByteArray())
+  private fun file(context: Context, phrase: String, voice: Int, language: String?): File {
+    val name = "$VERSION|$voice|${phrase.trim()}" + if (language.isNullOrBlank()) "" else "|$language"
+    val key = MessageDigest.getInstance("SHA-256").digest(name.toByteArray())
     return File(folder(context), key.take(16).joinToString("") { "%02x".format(it) } + ".wav")
   }
 
-  private fun create(context: Context, target: File, spoken: String, voice: Int): File? {
+  private fun create(context: Context, target: File, spoken: String, voice: Int, language: String?): File? {
     if (spoken.isBlank() || WakeWordAlarmAudioService.currentAlarmId != null) return null
     val memory = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     if (memory.isLowRamDevice || ActivityManager.MemoryInfo().also(memory::getMemoryInfo).lowMemory) return null
@@ -95,8 +100,9 @@ internal object NaturalVoice {
       sid = voice
       speed = 1f
       numSteps = STEPS
-      // The same words always sound the same, and the model works out the language itself.
-      extra = mapOf("seed" to "1", "lang" to "na")
+      // The same words always sound the same. The model can work out the language itself ("na"), but
+      // not always from a few words: it read the Dutch "Je les begint om 9 uur" as if it were French.
+      extra = mapOf("seed" to "1", "lang" to if (language.isNullOrBlank()) "na" else language)
     })
     unloadLater()
     unfinished.delete()

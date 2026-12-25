@@ -1,3 +1,4 @@
+import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
@@ -7,20 +8,26 @@ import { Chips, Help, Problem } from '@/components/Choices';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { ExpandRow, RowGroup } from '@/components/ExpandRow';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import { AboutTranslations, LanguagePicker } from '@/components/LanguagePicker';
 import { MoreOptions } from '@/components/MoreOptions';
 import { TimeWheel } from '@/components/TimeWheel';
-import { useVoiceSummary, VoiceModePicker } from '@/components/VoiceModePicker';
+import { TranslatedByGoogle, TranslationStatus } from '@/components/Translated';
+import { VoiceModePicker, voiceSummary } from '@/components/VoiceModePicker';
 import { useColors } from '@/hooks/useColors';
+import { usePhoneVoices } from '@/hooks/usePhoneVoices';
 import { useScreenInsets } from '@/hooks/useScreenInsets';
+import { useTranslator } from '@/hooks/useTranslator';
 import { useVoicePreview } from '@/hooks/useVoicePreview';
 import {
   extrasOf, formatCountdown, minutesUntil, PHRASE_IDEAS, PHRASE_LIMIT, REPEAT_DAYS, repeatChoice, WEEKDAYS,
   type AlarmDraft, type RepeatChoice, type WakeAlarm,
 } from '@/lib/alarm';
+import { canTranslateInto, languageName, languageOf } from '@/lib/language';
 import { naturalVoiceOf, prepareNaturalVoice } from '@/lib/naturalVoices';
 import { schedulingParts } from '@/lib/sleepIn';
 import { VOICE_LICENCE } from '@/lib/voiceLicence';
 import type { City } from '@/lib/weather';
+import { identifyLanguage } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 type Props = {
   /** The saved alarm being changed, or null for a new one. */
@@ -31,6 +38,8 @@ type Props = {
   /** True while the ring screen is on top. Back must not close what's underneath it. */
   covered: boolean;
   city: City | null;
+  /** The languages your alarms speak. The phone keeps these, and clears away others. */
+  languagesInUse: string[];
   onCityChange: (city: City) => void;
   onSave: (draft: AlarmDraft) => void;
   onTest: (draft: AlarmDraft) => Promise<void>;
@@ -38,19 +47,21 @@ type Props = {
   onClose: () => void;
 };
 
-type Page = 'main' | 'voice' | 'more' | 'licence';
-const PAGE_TITLES = { voice: 'Voice', more: 'More options', licence: 'Voice licence' };
+type Page = 'main' | 'voice' | 'language' | 'more' | 'licence' | 'translations';
+const PAGE_TITLES = { voice: 'Voice', language: 'Language', more: 'More options', licence: 'Voice licence', translations: 'About translations' };
 
 /**
  * One alarm, on its own screen: when, what it says, which days. Voice and extras are a tap away.
  * This is a plain view and not a Modal, because a Modal would cover the ring screen.
  */
-export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCityChange, onSave, onTest, onDelete, onClose }: Props) {
+export function AlarmEditor({ alarm, initial, now, saving, covered, city, languagesInUse, onCityChange, onSave, onTest, onDelete, onClose }: Props) {
   const colors = useColors();
   const insets = useScreenInsets();
   const { height } = useWindowDimensions();
   const [draft, setDraft] = useState(initial);
   const [page, setPage] = useState<Page>('main');
+  /** The language page opens from two places. */
+  const [languageFrom, setLanguageFrom] = useState<'main' | 'voice'>('main');
   const [pickingDays, setPickingDays] = useState(repeatChoice(initial.days) === 'custom');
   const [asking, setAsking] = useState<'save' | 'delete' | null>(null);
   const [wordsMissing, setWordsMissing] = useState(false);
@@ -60,6 +71,11 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
   const scroll = useRef<ScrollView>(null);
   const repeatTop = useRef(0);
   const change = useCallback((next: Partial<AlarmDraft>) => setDraft((current) => ({ ...current, ...next })), []);
+  const phone = usePhoneVoices();
+  const translator = useTranslator(change, phone.found, languagesInUse);
+  const language = languageOf(draft);
+  /** Set when the words turn out to be in another language than the voice. */
+  const [wordsLanguage, setWordsLanguage] = useState<string | null>(null);
   const setTime = useCallback((hour: number, minute: number) => change({ hour, minute }), [change]);
 
   const changed = JSON.stringify(draft) !== JSON.stringify(initial);
@@ -86,13 +102,26 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
     if (naturalVoiceOf(draft) === null) return;
     const timer = setTimeout(() => void prepareNaturalVoice(draft), 900);
     return () => clearTimeout(timer);
-  }, [draft.phrase, draft.naturalVoice, draft.recordingUri]);
+  }, [draft.phrase, draft.naturalVoice, draft.recordingUri, draft.language]);
+
+  // A Spanish voice reads English words as English with a Spanish accent, which nobody expects.
+  useEffect(() => {
+    setWordsLanguage(null);
+    if (language === 'en' || draft.original || draft.recordingUri || !draft.phrase.trim()) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      void identifyLanguage(draft.phrase.trim(), [language]).then((found) => { if (current && found !== language) setWordsLanguage(found); }).catch(() => undefined);
+    }, 700);
+    return () => { current = false; clearTimeout(timer); };
+  }, [draft.phrase, draft.original, draft.recordingUri, language]);
 
   // Leaving with changes asks first: someone who set a time and went back may think it's saved.
   const back = () => {
     Keyboard.dismiss();
     if (asking) setAsking(null);
     else if (page === 'licence') setPage('voice');
+    else if (page === 'translations') setPage('language');
+    else if (page === 'language') { translator.cancel(); setPage(languageFrom); }
     else if (page !== 'main') setPage('main');
     else if (changed) setAsking('save');
     else onClose();
@@ -102,7 +131,14 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
     if (covered) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
     return () => subscription.remove();
-  }, [covered, asking, page, changed]);
+  }, [covered, asking, page, languageFrom, changed]);
+
+  const openLanguage = (from: 'main' | 'voice') => {
+    Keyboard.dismiss();
+    translator.cancel();
+    setLanguageFrom(from);
+    setPage('language');
+  };
 
   const chooseRepeat = (choice: RepeatChoice) => {
     setPickingDays(choice === 'custom');
@@ -116,9 +152,17 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
     change({ days: draft.days.includes(day) ? draft.days.filter((item) => item !== day) : [...draft.days, day].sort() });
   };
 
+  // A translation can be longer than what was typed, and still has to fit in the box.
+  const longest = Math.max(PHRASE_LIMIT, draft.phrase.length);
   const ringsIn = schedulingParts({ ...draft, id: '' }).map((part) => minutesUntil(part, now)).filter((minutes): minutes is number => minutes !== null);
-  const ideaIndex = PHRASE_IDEAS.indexOf(draft.phrase);
-  const voice = useVoiceSummary(draft);
+  const ideaIndex = PHRASE_IDEAS.indexOf(draft.original ?? draft.phrase);
+  const nextIdea = () => {
+    setWordsMissing(false);
+    const idea = { phrase: PHRASE_IDEAS[(ideaIndex + 1) % PHRASE_IDEAS.length], original: undefined };
+    // The ideas are in English. In another language, one arrives already translated.
+    if (canTranslateInto(language) && language !== 'en') void translator.translate({ ...draft, ...idea }, language);
+    else change(idea);
+  };
   const extras = extrasOf(draft, Platform.OS !== 'ios').join(', ');
 
   if (page !== 'main') {
@@ -129,7 +173,9 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
           <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>{PAGE_TITLES[page]}</Text>
         </View>
         <KeyboardAwareScrollViewCompat key={page} bottomOffset={24} contentContainerStyle={styles.content} style={styles.scroll} showsVerticalScrollIndicator={false}>
-          {page === 'voice' ? <VoiceModePicker draft={draft} onChange={change} onOpenLicence={() => setPage('licence')} />
+          {page === 'voice' ? <VoiceModePicker draft={draft} onChange={change} phone={phone} onOpenLanguage={() => openLanguage('voice')} onOpenLicence={() => setPage('licence')} />
+            : page === 'language' ? <LanguagePicker draft={draft} onChange={change} phone={phone} translator={translator} onAbout={() => setPage('translations')} onPicked={() => setPage(languageFrom)} />
+            : page === 'translations' ? <AboutTranslations />
             : page === 'more' ? <MoreOptions draft={draft} onChange={change} city={city} onCityChange={onCityChange} />
             : <Text selectable style={[styles.licence, { color: colors.foreground }]}>{VOICE_LICENCE}</Text>}
         </KeyboardAwareScrollViewCompat>
@@ -155,27 +201,57 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
 
       <KeyboardAwareScrollViewCompat ref={scroll} bottomOffset={24} contentContainerStyle={styles.content} style={styles.scroll} showsVerticalScrollIndicator={false}>
         <View>
-          <Text style={[styles.label, { color: colors.foreground }]}>Wake me by saying</Text>
+          <View style={styles.wordsHeader}>
+            <Text style={[styles.label, styles.wordsLabel, { color: colors.foreground }]}>Wake me by saying</Text>
+            {draft.recordingUri ? null : (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Language: ${languageName(language, phone.voices)}`} accessibilityHint="Translates your words into another language" testID="language-button"
+                onPress={() => openLanguage('main')} hitSlop={6} style={({ pressed }) => [styles.language, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.6 : 1 }]}>
+                <Feather name="globe" size={15} color={colors.primary} />
+                <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={[styles.languageText, { color: colors.primary }]}>{languageName(language, phone.voices)}</Text>
+                <Feather name="chevron-down" size={16} color={colors.primary} />
+              </Pressable>
+            )}
+          </View>
           <TextInput
             ref={wordsInput}
             accessibilityLabel="Wake me by saying"
             testID="phrase-input"
             value={draft.phrase}
-            onChangeText={(value) => { setWordsMissing(false); change({ phrase: value.slice(0, PHRASE_LIMIT) }); }}
+            onChangeText={(value) => {
+              if (value === draft.phrase) return;
+              setWordsMissing(false);
+              translator.cancel();
+              // Once it is changed by hand it is no longer Google's translation, but your own words.
+              change({ phrase: value.replace(/\s*\n\s*/g, ' ').slice(0, longest), original: undefined });
+            }}
             placeholder="Type any words you like"
             placeholderTextColor={colors.mutedForeground}
             returnKeyType="done"
-            maxLength={PHRASE_LIMIT}
+            multiline
+            submitBehavior="blurAndSubmit"
+            maxLength={longest}
             style={[styles.input, { backgroundColor: colors.card, borderColor: wordsMissing ? colors.destructive : colors.border, color: colors.foreground }]}
           />
           {wordsMissing ? <View style={styles.problem}><Problem testID="words-missing">Add a few words for your alarm to say.</Problem></View> : null}
+          {draft.original ? (
+            <View style={styles.translated} testID="translated">
+              <TranslatedByGoogle />
+              <Help>From “{draft.original}”</Help>
+            </View>
+          ) : null}
+          {wordsLanguage && !translator.busy && !translator.problem ? (
+            <View style={styles.translated} testID="wrong-language">
+              <Problem>These words look {languageName(wordsLanguage)}, but the voice speaks {languageName(language, phone.voices)}.</Problem>
+              {canTranslateInto(language) ? <TextButton icon="globe" label="Translate with Google" onPress={() => void translator.translate(draft, language)} testID="translate-words" /> : null}
+            </View>
+          ) : null}
+          <TranslationStatus translator={translator} voices={phone.voices} />
           <View style={styles.wordActions}>
             {draft.recordingUri ? <Help>Your own recording plays instead.</Help> : draft.phrase.trim() ? (
               <TextButton icon="play" label={preparing ? 'Making the voice…' : 'Listen'} testID="phrase-listen" onPress={() => void listen(draft)} />
             ) : null}
             {ideaIndex >= 0 || !draft.phrase ? (
-              <TextButton icon="refresh-cw" label="Another idea" testID="phrase-idea"
-                onPress={() => { setWordsMissing(false); change({ phrase: PHRASE_IDEAS[(ideaIndex + 1) % PHRASE_IDEAS.length] }); }} />
+              <TextButton icon="refresh-cw" label={translator.busy ? 'Translating…' : 'Another idea'} testID="phrase-idea" onPress={nextIdea} />
             ) : null}
           </View>
           {problem ? <Problem>{problem}</Problem> : null}
@@ -212,7 +288,7 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, onCity
         </View>
 
         <RowGroup>
-          <ExpandRow icon="volume-2" title="Voice" value={voice} onPress={() => { Keyboard.dismiss(); setPage('voice'); }} testID="voice-row" />
+          <ExpandRow icon="volume-2" title="Voice" value={voiceSummary(draft)} onPress={() => { Keyboard.dismiss(); setPage('voice'); }} testID="voice-row" />
           <ExpandRow icon="sliders" title="More options" detail={extras ? extras[0].toUpperCase() + extras.slice(1) : 'Snooze, gentle wake, weather'} onPress={() => { Keyboard.dismiss(); setPage('more'); }} testID="more-row" />
           <ExpandRow icon="bell" title="Test this alarm" detail={testing ? 'Getting the voice ready…' : 'Hear it exactly as it will ring'} onPress={test} testID="test-alarm" />
         </RowGroup>
@@ -243,7 +319,12 @@ const styles = StyleSheet.create({
   scroll: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 20, gap: 20, width: '100%', maxWidth: 560, alignSelf: 'center' },
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 16 },
-  input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, minHeight: 54, fontFamily: 'Inter_500Medium', fontSize: 17, marginTop: 10 },
+  wordsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  wordsLabel: { flexShrink: 1 },
+  language: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, borderWidth: 1, borderRadius: 18, paddingLeft: 11, paddingRight: 9, flexShrink: 1 },
+  languageText: { fontFamily: 'Inter_600SemiBold', fontSize: 14, flexShrink: 1 },
+  input: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 14, minHeight: 54, fontFamily: 'Inter_500Medium', fontSize: 17, marginTop: 8, textAlignVertical: 'center' },
+  translated: { marginTop: 10, gap: 6 },
   problem: { marginTop: 8 },
   licence: { fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 21 },
   wordActions: { flexDirection: 'row', alignItems: 'center', gap: 18, minHeight: 44, marginTop: 2 },

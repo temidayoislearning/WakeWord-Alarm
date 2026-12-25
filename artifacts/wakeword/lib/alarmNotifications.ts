@@ -23,6 +23,7 @@ export type SchedulableWakeAlarm = {
   glowSound?: boolean;
   sayWeather?: boolean;
   naturalVoice?: number | null;
+  language?: string;
   /** Ring this much later on Saturday and Sunday (repeating alarms only). */
   sleepInMinutes?: number;
 };

@@ -104,7 +104,7 @@ class WakeWordAlarmAudioService : Service() {
     requestAudioFocus()
     if (rampMs > 0) rampHandler.post(rampTick)
     if (!uri.isNullOrBlank() && playRecording(uri)) return START_NOT_STICKY
-    val clip = if (naturalVoice >= 0) NaturalVoice.clip(this, phrase, naturalVoice) else null
+    val clip = if (naturalVoice >= 0) NaturalVoice.clip(this, phrase, naturalVoice, intent.getStringExtra("language")) else null
     if (clip != null && playRecording(Uri.fromFile(clip).toString())) {
       if (sayWeather) fetchWeather { sayWeatherBetween(it) }
       return START_NOT_STICKY
@@ -368,7 +368,7 @@ class WakeWordAlarmAudioService : Service() {
   }
 }
 
-internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0, sayWeather: Boolean = false, naturalVoice: Int = -1) {
+internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0, sayWeather: Boolean = false, naturalVoice: Int = -1, language: String? = null) {
   val intent = Intent(context, WakeWordAlarmAudioService::class.java).apply {
     putExtra("alarmId", id)
     putExtra("phrase", phrase)
@@ -379,6 +379,7 @@ internal fun startWakeWordAudio(context: Context, id: String, phrase: String, vo
     putExtra("rampSeconds", rampSeconds)
     putExtra("sayWeather", sayWeather)
     putExtra("naturalVoice", naturalVoice)
+    putExtra("language", language)
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
 }

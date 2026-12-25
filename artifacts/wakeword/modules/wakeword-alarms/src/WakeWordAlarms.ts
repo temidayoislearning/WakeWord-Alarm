@@ -19,6 +19,8 @@ export type NativeAlarmInput = {
   sayWeather?: boolean;
   /** Android: the natural voice whose clip to play, if makeNaturalVoice has made it. */
   naturalVoice?: number | null;
+  /** The language the words are in, if one was chosen. Part of what identifies the clip. */
+  language?: string;
 };
 
 export type DeviceVoice = {
@@ -38,6 +40,10 @@ export type NativeAlarmResult = {
   platform: string;
   reason?: string;
 };
+
+/** `metered`: it needs a download and the phone isn't on Wi-Fi. `slow`: the download carries on. `full`: no room for it. */
+export type TranslationProblem = 'not-ready' | 'offline' | 'metered' | 'slow' | 'full' | 'failed';
+export type Translation = { text: string; from: string; problem?: undefined } | { problem: TranslationProblem };
 
 /** What the phone is sounding right now, whatever the saved alarm list says. */
 export type RingingAlarm = { id: string; phrase: string };
@@ -60,8 +66,10 @@ type WakeWordAlarmsNative = {
   setWeatherLocation?(latitude: number | null, longitude: number | null): Promise<void>;
   setNavigationBar?(darkScreen: boolean): Promise<void>;
   setNightScreen?(on: boolean, brightness: number | null): Promise<void>;
-  makeNaturalVoice?(phrase: string, spoken: string, voice: number): Promise<string | null>;
-  keepNaturalVoices?(wanted: { phrase: string; voice: number }[]): Promise<void>;
+  makeNaturalVoice?(phrase: string, spoken: string, voice: number, language: string | null): Promise<string | null>;
+  keepNaturalVoices?(wanted: { phrase: string; voice: number; language?: string }[]): Promise<void>;
+  identifyLanguage?(text: string, likely: string[]): Promise<string | null>;
+  translate?(text: string, to: string, fetch: 'never' | 'wifi' | 'always', keep: string[]): Promise<Translation>;
 };
 
 let nativeModule: WakeWordAlarmsNative | null | undefined;
@@ -162,13 +170,13 @@ export async function setWeatherLocation(latitude: number | null, longitude: num
 }
 
 /** Android: speaks `spoken` into a file, once, and returns where it is. Null if this phone can't. */
-export async function makeNaturalVoice(phrase: string, spoken: string, voice: number): Promise<string | null> {
+export async function makeNaturalVoice(phrase: string, spoken: string, voice: number, language?: string): Promise<string | null> {
   const module = getNativeModule();
-  return module?.makeNaturalVoice ? module.makeNaturalVoice(phrase, spoken, voice) : null;
+  return module?.makeNaturalVoice ? module.makeNaturalVoice(phrase, spoken, voice, language ?? null) : null;
 }
 
 /** Android: deletes clips that none of these alarms use. */
-export async function keepNaturalVoices(wanted: { phrase: string; voice: number }[]): Promise<void> {
+export async function keepNaturalVoices(wanted: { phrase: string; voice: number; language?: string }[]): Promise<void> {
   const module = getNativeModule();
   if (module?.keepNaturalVoices) await module.keepNaturalVoices(wanted);
 }
@@ -188,3 +196,20 @@ export async function getAccentVoices(): Promise<DeviceVoice[]> {
   return module?.getAccentVoices ? module.getAccentVoices() : [];
 }
 
+/** Android only: an iPhone alarm can't speak, so there would be nothing to translate for. */
+export const canTranslate = () => !!getNativeModule()?.translate;
+
+/** The language some words are in, or null if that's hard to say. One of the `likely` ones wins if it's plausible. */
+export async function identifyLanguage(text: string, likely: string[]): Promise<string | null> {
+  const module = getNativeModule();
+  return module?.identifyLanguage ? module.identifyLanguage(text, likely) : null;
+}
+
+/**
+ * Translates on the phone. `fetch` says when a missing language may be downloaded (30 to 50 MB).
+ * Languages that aren't in `keep` are cleared off the phone afterwards.
+ */
+export async function translate(text: string, to: string, fetch: 'never' | 'wifi' | 'always', keep: string[]): Promise<Translation> {
+  const module = getNativeModule();
+  return module?.translate ? module.translate(text, to, fetch, keep) : { problem: 'failed' };
+}

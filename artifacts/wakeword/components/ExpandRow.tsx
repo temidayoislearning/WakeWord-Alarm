@@ -4,14 +4,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useColors } from '@/hooks/useColors';
 
-/** Related rows on one card, with a hairline between them. */
-export function RowGroup({ children }: { children: React.ReactNode }) {
+/** Related rows on one card, with a hairline between them. `plain`: the rows have no icon in front. */
+export function RowGroup({ children, plain }: { children: React.ReactNode; plain?: boolean }) {
   const colors = useColors();
   return (
     <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.border }]}>
       {Children.toArray(children).map((child, index) => (
         <Fragment key={index}>
-          {index > 0 ? <View style={[styles.divider, { backgroundColor: colors.border }]} /> : null}
+          {index > 0 ? <View style={[styles.divider, plain && styles.plain, { backgroundColor: colors.border }]} /> : null}
           {child}
         </Fragment>
       ))}
@@ -64,6 +64,7 @@ export function ExpandRow({ icon, title, detail, value, open = false, onPress, t
 const styles = StyleSheet.create({
   group: { borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
   divider: { height: StyleSheet.hairlineWidth, marginLeft: 64 },
+  plain: { marginLeft: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 62, paddingHorizontal: 14, paddingVertical: 11 },
   pressed: { opacity: 0.6 },
   icon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

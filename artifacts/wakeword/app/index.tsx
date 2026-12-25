@@ -35,6 +35,7 @@ import { SleepTab } from '@/components/SleepTab';
 import { TabBar, type Tab } from '@/components/TabBar';
 import { clockLabel, DEFAULT_VOICE, draftOf, formatClock, formatCountdown, minutesUntil, newDraft, nextNaturalVoice, speakerOf, timeGreeting, type AlarmDraft, type WakeAlarm } from '@/lib/alarm';
 import { prepareNaturalVoice, refreshNaturalVoices } from '@/lib/naturalVoices';
+import { languageOf, napWords } from '@/lib/language';
 import { getVoiceMode, speakWithVoiceMode } from '@/lib/voiceModes';
 import { baseAlarmId, hasWeekend, partForId, schedulingParts } from '@/lib/sleepIn';
 import { earlyId, isEarlyId, nextRing, refreshEarlyRings, withoutEarly, type EarlyRing } from '@/lib/earlyRing';
@@ -297,12 +298,16 @@ export default function WakeWordHome() {
   const earlyRingAlarm = (base: WakeAlarm): WakeAlarm => ({ ...(nextRing(base, new Date())?.part ?? base), id: earlyId(base.id), days: [], notificationIds: [] });
 
   // A nap rings like a one-time alarm, in the voice of your next alarm (or the default voice).
+  const napVoiceFrom = () => alarmsRef.current.find((item) => item.enabled) ?? alarmsRef.current[0];
   const napRingAlarm = (current: Nap): WakeAlarm => {
-    const voiceFrom = alarmsRef.current.find((item) => item.enabled) ?? alarmsRef.current[0];
+    const voiceFrom = napVoiceFrom();
+    // If its words aren't in the alarm's language, neither is its voice: English words get an English one.
+    const sameLanguage = !voiceFrom || languageOf(voiceFrom) === (current.language ?? 'en');
     const end = new Date(current.endsAt);
     return {
-      id: NAP_ID, hour: end.getHours(), minute: end.getMinutes(), phrase: NAP_PHRASE, days: [], enabled: true, notificationIds: [], naturalVoice: nextNaturalVoice(voiceFrom),
-      voiceMode: voiceFrom?.voiceMode ?? DEFAULT_VOICE, voiceId: voiceFrom?.voiceId, voiceLanguage: voiceFrom?.voiceLanguage, snoozeMinutes: 5,
+      id: NAP_ID, hour: end.getHours(), minute: end.getMinutes(), phrase: current.phrase ?? NAP_PHRASE, language: current.language, days: [], enabled: true, notificationIds: [],
+      naturalVoice: nextNaturalVoice(sameLanguage ? voiceFrom : undefined), voiceMode: voiceFrom?.voiceMode ?? DEFAULT_VOICE, snoozeMinutes: 5,
+      ...(sameLanguage ? { voiceId: voiceFrom?.voiceId, voiceLanguage: voiceFrom?.voiceLanguage } : {}),
     };
   };
 
@@ -314,13 +319,16 @@ export default function WakeWordHome() {
 
   const startNap = async (minutes: number) => {
     void Haptics.selectionAsync().catch(() => undefined);
-    const next: Nap = { endsAt: Date.now() + minutes * 60 * 1000, minutes };
+    const voiceFrom = napVoiceFrom();
+    const language = voiceFrom ? languageOf(voiceFrom) : 'en';
+    const words = language === 'en' ? null : await napWords(language);
+    const next: Nap = { endsAt: Date.now() + minutes * 60 * 1000, minutes, ...(words ? { phrase: words, language } : {}) };
     napRungRef.current = false;
     updateNap(next);
     const ring = napRingAlarm(next);
     void prepareNaturalVoice(ring);
     await syncNativeAlarmAudioSettings(ring).catch(() => undefined);
-    const scheduled = Platform.OS === 'web' ? false : await snoozeNativeAlarm(NAP_ID, NAP_PHRASE, minutes).catch(() => false);
+    const scheduled = Platform.OS === 'web' ? false : await snoozeNativeAlarm(NAP_ID, ring.phrase, minutes).catch(() => false);
     if (scheduled || Platform.OS === 'web') return;
     // No native alarm here (older iPhone, or exact alarms not allowed): fall back to a notification.
     try {
@@ -328,7 +336,7 @@ export default function WakeWordHome() {
       const granted = permission.granted || (await Notifications.requestPermissionsAsync()).granted;
       if (!granted) return;
       const notificationId = await Notifications.scheduleNotificationAsync({
-        content: { title: 'Nap over', body: NAP_PHRASE, sound: 'default', data: { alarmId: NAP_ID } },
+        content: { title: 'Nap over', body: ring.phrase, sound: 'default', data: { alarmId: NAP_ID } },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
           date: new Date(next.endsAt),
@@ -745,7 +753,7 @@ export default function WakeWordHome() {
 
   // Natural voices are made ahead of time, never while something rings. This fills in any clip that
   // is missing, a few seconds after opening so that a ringing alarm shows itself first.
-  const voiceKey = JSON.stringify([...alarms.map((a) => [a.phrase, a.naturalVoice ?? null, a.recordingUri ?? null]), nap ? 'nap' : null]);
+  const voiceKey = JSON.stringify([...alarms.map((a) => [a.phrase, a.naturalVoice ?? null, a.recordingUri ?? null, a.language ?? null]), nap ? 'nap' : null]);
   useEffect(() => {
     if (!loaded || isRinging) return;
     const timer = setTimeout(() => {
@@ -867,6 +875,7 @@ export default function WakeWordHome() {
             saving={saving}
             covered={isRinging}
             city={city}
+            languagesInUse={alarms.map(languageOf)}
             onCityChange={(next) => { setCity(next); void saveCity(next).catch(() => undefined); }}
             onSave={(draft) => void saveAlarm(draft)}
             onTest={testRing}

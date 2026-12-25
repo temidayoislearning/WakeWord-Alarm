@@ -12,7 +12,8 @@ export const NAP_OPTIONS = [10, 20, 30, 45, 60, 90] as const;
 export const NAP_PHRASE = "Nap's over. Time to get up.";
 const STORAGE_KEY = 'wakeword.nap.v1';
 
-export type Nap = { endsAt: number; minutes: number; notificationId?: string };
+/** `phrase` and `language` are there if it speaks another language than English. */
+export type Nap = { endsAt: number; minutes: number; phrase?: string; language?: string; notificationId?: string };
 
 export async function loadNap(): Promise<Nap | null> {
   try {

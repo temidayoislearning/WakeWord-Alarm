@@ -57,6 +57,17 @@ const withWakeWordAndroidAlarmManifest = (config) =>
         'android:theme': '@android:style/Theme.Black.NoTitleBar.Fullscreen',
       } });
     }
+    // Google's translator would start with the app, so also whenever an alarm rings. Translate.kt
+    // starts it instead, the first time someone picks another language.
+    manifest.manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    application.provider = application.provider ?? [];
+    if (!application.provider.some((provider) => provider.$?.['android:name'] === 'com.google.mlkit.common.internal.MlKitInitProvider')) {
+      application.provider.push({ $: {
+        'android:name': 'com.google.mlkit.common.internal.MlKitInitProvider',
+        'android:authorities': '${applicationId}.mlkitinitprovider',
+        'tools:node': 'remove',
+      } });
+    }
     application.receiver = application.receiver ?? [];
     const receivers = [
       {

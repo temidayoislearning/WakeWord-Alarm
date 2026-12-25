@@ -130,6 +130,12 @@ jobs:
           - scenario: natural-voice-weather
             api: 34
             image: google_apis
+          # Translates with Google's own library, so once with and once without Google's services around.
+          - scenario: language
+            api: 34
+            image: google_apis
+          - scenario: language
+            api: 30
           # The very file people install: this image can run a phone's processor code, slowly.
           - scenario: phone-file
             api: 34
