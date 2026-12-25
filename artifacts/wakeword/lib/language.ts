@@ -67,8 +67,15 @@ export function voiceIn(draft: AlarmDraft, code: string, voices: DeviceVoice[]):
 /** Whether an alarm's words are Google's translation, which has to be said wherever they can be changed. */
 export const byGoogle = (draft: AlarmDraft) => draft.original !== undefined && !isOwnPhrase(draft.phrase, languageOf(draft));
 
-/** "Time to get up" isn't a whole sentence, and in Arabic it came back as "time to get what arrives". This makes it one. */
-const wholeSentence = (words: string) => words.replace(/(^|[.!?,;:]\s*)time (to|for)\b/gi, '$1It is time $2');
+/**
+ * The translator stumbles over the short things alarms say. "Time to get up" came back in Arabic as
+ * "time to get what arrives", and "Wake up!" in Russian as "Hit yourself!". Whole sentences go better.
+ */
+export function wholeSentences(words: string) {
+  return words
+    .replace(/(^|[.!?,;:]\s*)time (to|for)\b/gi, '$1It is time $2')
+    .replace(/(^|[.!?;:]\s*)(?:please )?(?:rise and shine|(wake|get) up)(?=\s*(?:now\b|[.!?,;:]|$))/gi, (_, before: string, verb?: string) => `${before}It is time to ${verb?.toLowerCase() ?? 'wake'} up`);
+}
 
 export type InLanguage = { change: Partial<AlarmDraft>; problem?: undefined } | { change?: undefined; problem: TranslationProblem };
 
@@ -80,7 +87,7 @@ export async function inLanguage(draft: AlarmDraft, code: string, voices: Device
   const own = ownPhrase(words, code);
   if (own) return { change: { ...voice, phrase: own, original: own === words ? undefined : words } };
   if (!words.trim() || !canTranslateInto(code)) return { change: { ...voice, phrase: words, original: undefined } };
-  const result = await translate(wholeSentence(words.trim()), code, mobileData ? 'always' : 'wifi', inUse);
+  const result = await translate(wholeSentences(words.trim()), code, mobileData ? 'always' : 'wifi', inUse);
   if (result.problem) return { problem: result.problem };
   if (code !== 'en') void prepareNapWords(code, inUse);
   // They may have been in that language all along.
