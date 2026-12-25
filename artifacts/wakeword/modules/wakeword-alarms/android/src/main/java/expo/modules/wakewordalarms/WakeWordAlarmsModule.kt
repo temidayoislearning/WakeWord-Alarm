@@ -4,10 +4,12 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import expo.modules.kotlin.Promise
 import android.speech.tts.TextToSpeech
 import expo.modules.kotlin.modules.Module
@@ -29,12 +31,7 @@ class WakeWordAlarmsModule : Module() {
       val normalizedDays = days.distinct().filter { it in 0..6 }.sorted()
       cancelStored(context, id)
       clearDismissedMarker(context, id)
-      val voiceMode = input["voiceMode"] as? String ?: "focused"
-      val recordingUri = input["recordingUri"] as? String
-      val voiceId = input["voiceId"] as? String ?: ""
-      val voiceLanguage = input["voiceLanguage"] as? String ?: ""
-      context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).toString()).apply()
+      saveAudioSettings(context, id, input)
       persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
       val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
       if (!allowed) {
@@ -73,7 +70,7 @@ class WakeWordAlarmsModule : Module() {
           ringIntent(context, id),
           PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        manager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pending)
+        armAlarm(manager, id, triggerAt, show, pending)
       }
       val fullScreenAllowed = Build.VERSION.SDK_INT < 34 ||
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).canUseFullScreenIntent()
@@ -137,12 +134,35 @@ class WakeWordAlarmsModule : Module() {
     AsyncFunction("syncAlarmAudioSettings") { input: Map<String, Any?> ->
       val context = appContext.reactContext ?: return@AsyncFunction
       val id = input["id"] as? String ?: return@AsyncFunction
-      val mode = input["voiceMode"] as? String ?: "focused"
-      val uri = input["recordingUri"] as? String ?: ""
-      val voiceId = input["voiceId"] as? String ?: ""
-      val voiceLanguage = input["voiceLanguage"] as? String ?: ""
-      context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", mode).put("recordingUri", uri).put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).toString()).apply()
+      saveAudioSettings(context, id, input)
+    }
+
+    // Natural voices: make the clip for an alarm ahead of time. Resolves to its file, or null if
+    // this phone can't make it (the alarm then uses the phone's own voice).
+    AsyncFunction("makeNaturalVoice") { phrase: String, spoken: String, voice: Int, language: String?, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) promise.resolve(null)
+      else NaturalVoice.make(context, phrase, spoken, voice, language) { clip -> promise.resolve(clip?.let { Uri.fromFile(it).toString() }) }
+    }
+
+    AsyncFunction("keepNaturalVoices") { wanted: List<Map<String, Any?>> ->
+      val context = appContext.reactContext ?: return@AsyncFunction
+      NaturalVoice.keepOnly(context, wanted.mapNotNull { item ->
+        val phrase = item["phrase"] as? String ?: return@mapNotNull null
+        val voice = (item["voice"] as? Number)?.toInt() ?: return@mapNotNull null
+        Triple(phrase, voice, item["language"] as? String)
+      })
+    }
+
+    // Another language (Translate.kt). A ringing alarm never asks for these: it says what was saved.
+    AsyncFunction("identifyLanguage") { text: String, likely: List<String>, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) promise.resolve(null) else Translate.identify(context, text, likely) { promise.resolve(it) }
+    }
+
+    AsyncFunction("translate") { text: String, to: String, fetch: String, keep: List<String>, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) promise.resolve(mapOf("problem" to "failed")) else Translate.translate(context, text, to, fetch, keep) { promise.resolve(it) }
     }
 
     AsyncFunction("startAlarmAudio") { input: Map<String, Any?> ->
@@ -150,7 +170,7 @@ class WakeWordAlarmsModule : Module() {
       val id = input["id"] as? String ?: return@AsyncFunction false
       val phrase = input["phrase"] as? String ?: "Wake up"
       try {
-        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String)
+        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String, ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300), input["sayWeather"] as? Boolean ?: false, (input["naturalVoice"] as? Number)?.toInt() ?: -1, input["language"] as? String)
         true
       } catch (_: Exception) { false }
     }
@@ -169,17 +189,69 @@ class WakeWordAlarmsModule : Module() {
       prefs.edit().putStringSet("ids", remaining).apply()
     }
 
+    AsyncFunction("setRingOverLockScreen") { on: Boolean ->
+      RingOverLockScreenListener.requestedByApp = on
+      val activity = appContext.currentActivity ?: RingOverLockScreenListener.activity ?: return@AsyncFunction
+      activity.runOnUiThread { applyRingOverLockScreen(activity, on) }
+    }
+
+    AsyncFunction("setWeatherLocation") { latitude: Double?, longitude: Double? ->
+      val context = appContext.reactContext ?: return@AsyncFunction
+      WeatherLine.saveLocation(context, latitude, longitude)
+    }
+
+    // Phones with navigation buttons put them on a strip that follows the phone's light or dark style, not
+    // the app's: a bright bar under the ring screen at night. This makes the strip see-through. It isn't
+    // hidden on the night clock, because then Android covers the clock with "Viewing full screen".
+    AsyncFunction("setNavigationBar") { darkScreen: Boolean ->
+      val activity = appContext.currentActivity ?: RingOverLockScreenListener.activity ?: return@AsyncFunction
+      activity.runOnUiThread {
+        val window = activity.window
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        // Android 7 can only draw white buttons, so a light screen keeps a dark strip behind them.
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = if (darkScreen || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Color.TRANSPARENT else 0x801B1B1B.toInt()
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars = !darkScreen
+      }
+    }
+
+    // Night clock: keep the screen on and dim this window only. The phone's own brightness
+    // setting is untouched, and leaving the window restores it automatically.
+    AsyncFunction("setNightScreen") { on: Boolean, brightness: Double? ->
+      val activity = appContext.currentActivity ?: return@AsyncFunction
+      activity.runOnUiThread {
+        val window = activity.window
+        if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply {
+          screenBrightness = if (on && brightness != null) brightness.toFloat().coerceIn(0.01f, 1f)
+            else android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+      }
+    }
+
     AsyncFunction("cancelAlarm") { id: String ->
       val context = appContext.reactContext ?: return@AsyncFunction
       cancelStored(context, id)
+      if (isGlowId(id)) endSunriseGlow(context, id.removeSuffix("~glow"))
     }
 
-    AsyncFunction("snoozeAlarm") { id: String, phrase: String ->
+    AsyncFunction("snoozeAlarm") { id: String, phrase: String, minutes: Int? ->
       val context = appContext.reactContext ?: return@AsyncFunction false
       val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) return@AsyncFunction false
-      scheduleSnoozeAt(context, id, phrase, System.currentTimeMillis() + 5 * 60 * 1000)
+      // Snooze length is chosen per alarm (5, 10 or 15 min); older callers send none and get 5.
+      val snoozeMinutes = (minutes ?: 5).coerceIn(1, 180) // up to 180 so a 90-minute nap fits
+      scheduleSnoozeAt(context, id, phrase, System.currentTimeMillis() + snoozeMinutes * 60 * 1000L)
       true
+    }
+
+    AsyncFunction("restoreAlarms") {
+      appContext.reactContext?.let { restoreAlarms(it, graceMs = 2 * 60_000L) }
+    }
+
+    AsyncFunction("getRingingAlarm") {
+      appContext.reactContext?.let { Ringing.current(it) }
     }
 
     AsyncFunction("stopRinging") { id: String ->
@@ -187,6 +259,7 @@ class WakeWordAlarmsModule : Module() {
       if (WakeWordAlarmAudioService.currentAlarmId == id) {
         context.stopService(Intent(context, WakeWordAlarmAudioService::class.java))
       }
+      Ringing.ended(context, id)
       val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
       manager.cancel(id.hashCode())
     }
@@ -228,6 +301,23 @@ class WakeWordAlarmsModule : Module() {
       }
       null
     }
+  }
+
+  /** How this alarm sounds. The receiver reads it back when the alarm fires, without the app. */
+  private fun saveAudioSettings(context: Context, id: String, input: Map<String, Any?>) {
+    fun number(key: String, missing: Int = 0) = (input[key] as? Number)?.toInt() ?: missing
+    val settings = org.json.JSONObject()
+      .put("voiceMode", input["voiceMode"] as? String ?: "focused")
+      .put("recordingUri", input["recordingUri"] as? String ?: "")
+      .put("naturalVoice", number("naturalVoice", -1))
+      .put("language", input["language"] as? String ?: "")
+      .put("voiceId", input["voiceId"] as? String ?: "")
+      .put("voiceLanguage", input["voiceLanguage"] as? String ?: "")
+      .put("rampSeconds", number("rampSeconds").coerceIn(0, 300))
+      .put("sayWeather", input["sayWeather"] as? Boolean ?: false)
+      .put("glowMinutes", number("glowMinutes").coerceIn(0, 60))
+      .put("glowSound", input["glowSound"] as? Boolean ?: false)
+    context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit().putString(id, settings.toString()).apply()
   }
 
   private fun nextOccurrence(now: Long, hour: Int, minute: Int, weekdayMondayFirst: Int): Long {

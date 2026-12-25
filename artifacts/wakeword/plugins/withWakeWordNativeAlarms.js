@@ -16,7 +16,8 @@ const withWakeWordAndroidAlarmManifest = (config) =>
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.VIBRATE',
       'android.permission.FOREGROUND_SERVICE',
-      'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+      'android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED', // ringing alarms
+      'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', // wind-down sounds
     ];
     for (const name of requiredPermissions) {
       if (!permissions.some((item) => item.$['android:name'] === name)) {
@@ -37,7 +38,34 @@ const withWakeWordAndroidAlarmManifest = (config) =>
       application.service.push({ $: {
         'android:name': 'expo.modules.wakewordalarms.WakeWordAlarmAudioService',
         'android:exported': 'false',
-        'android:foregroundServiceType': 'mediaPlayback',
+        'android:foregroundServiceType': 'systemExempted|mediaPlayback',
+      } });
+    }
+    // Silent sunrise glow before an alarm. Only this small screen may appear over the lock
+    // screen; it shows no alarms or settings, just the glow and the alarm time.
+    application.activity = application.activity ?? [];
+    if (!application.activity.some((activity) => activity.$?.['android:name'] === 'expo.modules.wakewordalarms.SunriseGlowActivity')) {
+      application.activity.push({ $: {
+        'android:name': 'expo.modules.wakewordalarms.SunriseGlowActivity',
+        'android:exported': 'false',
+        'android:showWhenLocked': 'true',
+        'android:turnScreenOn': 'true',
+        'android:excludeFromRecents': 'true',
+        'android:taskAffinity': '',
+        'android:launchMode': 'singleInstance',
+        'android:screenOrientation': 'portrait',
+        'android:theme': '@android:style/Theme.Black.NoTitleBar.Fullscreen',
+      } });
+    }
+    // Google's translator would start with the app, so also whenever an alarm rings. Translate.kt
+    // starts it instead, the first time someone picks another language.
+    manifest.manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    application.provider = application.provider ?? [];
+    if (!application.provider.some((provider) => provider.$?.['android:name'] === 'com.google.mlkit.common.internal.MlKitInitProvider')) {
+      application.provider.push({ $: {
+        'android:name': 'com.google.mlkit.common.internal.MlKitInitProvider',
+        'android:authorities': '${applicationId}.mlkitinitprovider',
+        'tools:node': 'remove',
       } });
     }
     application.receiver = application.receiver ?? [];

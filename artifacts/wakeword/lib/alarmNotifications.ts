@@ -1,6 +1,9 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { cancelNativeAlarm, scheduleNativeAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
+import { schedulingParts, weekendCompanionId } from '@/lib/sleepIn';
+import { allGlowIds, glowParts } from '@/lib/sunriseGlow';
+import { earlyId } from '@/lib/earlyRing';
 
 export const ALARM_CHANNEL_ID = 'wakeword-alarms';
 
@@ -14,6 +17,15 @@ export type SchedulableWakeAlarm = {
   recordingUri?: string;
   voiceId?: string;
   voiceLanguage?: string;
+  snoozeMinutes?: number;
+  rampSeconds?: number;
+  glowMinutes?: number;
+  glowSound?: boolean;
+  sayWeather?: boolean;
+  naturalVoice?: number | null;
+  language?: string;
+  /** Ring this much later on Saturday and Sunday (repeating alarms only). */
+  sleepInMinutes?: number;
 };
 
 export type AlarmScheduleResult = {
@@ -38,7 +50,7 @@ export async function ensureAlarmNotificationsAllowed() {
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 350, 180, 350],
       sound: 'default',
-      lightColor: '#E66B4E',
+      lightColor: '#6C3FCB',
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       bypassDnd: false,
     });
@@ -59,7 +71,37 @@ function notificationContent(alarm: SchedulableWakeAlarm): Notifications.Notific
   };
 }
 
+/**
+ * Schedules an alarm. With weekend sleep-in it is scheduled as a weekday part and a weekend part
+ * (see lib/sleepIn.ts); the results are merged so callers still see one alarm.
+ */
 export async function scheduleWakeAlarm(alarm: SchedulableWakeAlarm) {
+  // A companion from an earlier schedule must not keep ringing if sleep-in was switched off.
+  await cancelNativeAlarm(weekendCompanionId(alarm.id)).catch(() => undefined);
+  const results = [];
+  for (const part of schedulingParts(alarm)) results.push(await scheduleOnePart(part));
+  await scheduleGlows(alarm);
+  return {
+    notificationIds: results.flatMap((result) => result.notificationIds),
+    notificationsAllowed: results.every((result) => result.notificationsAllowed),
+    nativeAlarmAvailable: results.every((result) => result.nativeAlarmAvailable),
+    nativeAlarmScheduled: results.every((result) => result.nativeAlarmScheduled),
+    nativeAlarmReason: results.find((result) => result.nativeAlarmReason)?.nativeAlarmReason,
+  };
+}
+
+/**
+ * The sunrise glow is Android only: on iOS a native alarm always rings, so a glow there would
+ * be a second, early alarm. It is best effort: if it can't be scheduled the alarm itself is
+ * unaffected, so its result is not reported.
+ */
+async function scheduleGlows(alarm: SchedulableWakeAlarm) {
+  for (const glow of allGlowIds(alarm.id)) await cancelNativeAlarm(glow).catch(() => undefined);
+  if (Platform.OS !== 'android') return;
+  for (const glow of glowParts(alarm)) await scheduleNativeAlarm(glow).catch(() => undefined);
+}
+
+async function scheduleOnePart(alarm: SchedulableWakeAlarm) {
   const androidNotificationPermissions = Platform.OS === 'android'
     ? await ensureAlarmNotificationsAllowed()
     : null;
@@ -149,4 +191,7 @@ export async function cancelWakeAlarmNotifications(ids: string[]) {
 
 export async function cancelWakeAlarmNative(id: string) {
   await cancelNativeAlarm(id).catch(() => undefined);
+  await cancelNativeAlarm(weekendCompanionId(id)).catch(() => undefined);
+  await cancelNativeAlarm(earlyId(id)).catch(() => undefined);
+  for (const glow of allGlowIds(id)) await cancelNativeAlarm(glow).catch(() => undefined);
 }

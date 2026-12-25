@@ -17,7 +17,7 @@ jobs:
   apk:
     name: Build Android preview APK
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -38,68 +38,160 @@ jobs:
       - name: Give each build a higher version code so it can update an installed copy
         run: sed -i "s/versionCode 1$/versionCode $((100 + ${{ github.run_number }}))/" android/app/build.gradle && grep -n versionCode android/app/build.gradle
         working-directory: artifacts/wakeword
+      # The same app twice: for phones, and for the emulators below. In one file, every phone would
+      # download the emulator's half as well.
       - name: Build installable preview
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --max-workers=2
+        run: |
+          for abi in arm64-v8a x86_64; do
+            ./gradlew assembleRelease -PreactNativeArchitectures=$abi -Pexpo.useLegacyPackaging=true --no-daemon --max-workers=2
+            mkdir -p ../apk/$abi && cp app/build/outputs/apk/release/app-release.apk ../apk/$abi/
+            unzip -l ../apk/$abi/app-release.apk | grep -E "lib/|natural-voice|files$"
+            ls -la ../apk/$abi
+          done
         working-directory: artifacts/wakeword/android
       - name: Show signing certificate (an update installs over the old app only if this matches)
         run: |
           APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs artifacts/wakeword/android/app/build/outputs/apk/release/*.apk | tee -a "$GITHUB_STEP_SUMMARY"
+          "$APKSIGNER" verify --print-certs artifacts/wakeword/apk/arm64-v8a/app-release.apk | tee -a "$GITHUB_STEP_SUMMARY"
+      # Libraries add permissions of their own. The store and its users see all of them, so a new one
+      # has to be a decision: either block it in app.json or add it here.
+      - name: Check that the app asks only for what it uses
+        run: |
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$AAPT" dump permissions artifacts/wakeword/apk/arm64-v8a/app-release.apk | grep -o "name='[^']*'" | cut -d"'" -f2 | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" | sort -u > asked.txt
+          sed 's/^/android.permission./' <<'LIST' | sort > expected.txt
+          ACCESS_NETWORK_STATE
+          FOREGROUND_SERVICE
+          FOREGROUND_SERVICE_MEDIA_PLAYBACK
+          FOREGROUND_SERVICE_SYSTEM_EXEMPTED
+          INTERNET
+          MODIFY_AUDIO_SETTINGS
+          POST_NOTIFICATIONS
+          RECEIVE_BOOT_COMPLETED
+          RECORD_AUDIO
+          SCHEDULE_EXACT_ALARM
+          USE_EXACT_ALARM
+          USE_FULL_SCREEN_INTENT
+          VIBRATE
+          WAKE_LOCK
+          LIST
+          diff expected.txt asked.txt && echo "Permissions are as expected"
       - uses: actions/upload-artifact@v4
         with:
           name: WakeWord-Android-preview
-          path: artifacts/wakeword/android/app/build/outputs/apk/release/*.apk
+          path: artifacts/wakeword/apk/arm64-v8a/app-release.apk
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WakeWord-emulator-only
+          path: artifacts/wakeword/apk/x86_64/app-release.apk
+          if-no-files-found: error
+          retention-days: 2
 
-  startup-test:
-    name: Verify app opens on Android
+  rings:
+    name: Alarm rings and stops (${{ matrix.scenario }}, API ${{ matrix.api }}${{ matrix.file && ', phone file' || '' }})
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35]
+        scenario:
+          - opens
+          - repeating
+          - one-time
+          - snooze-repeating
+          - snooze-one-time
+          - opened-late
+          - reopened-later
+          - nap
+          - nap-closed
+          - gradual-wake
+          - gradual-wake-no-pin
+          - phone-in-use
+          - app-open
+          - early-ring
+          - natural-voice
+          - natural-voice-missing
+          - natural-voice-crash
+          - no-alarm-tone
+          - small-phone
+          - reboot
+        include:
+          # Android 15 restores alarms by itself after a force stop. Older versions don't.
+          - scenario: force-stopped
+            api: 33
+          # These need a system image that has a speech engine.
+          - scenario: voice
+            api: 34
+            image: google_apis
+          - scenario: natural-voice-weather
+            api: 34
+            image: google_apis
+          # Translates with Google's own library, so once with and once without Google's services around.
+          - scenario: language
+            api: 34
+            image: google_apis
+          - scenario: language
+            api: 30
+          # The very file people install: this image can run a phone's processor code, slowly.
+          - scenario: phone-file
+            api: 34
+            image: google_apis
+            file: WakeWord-Android-preview
+          # Older and newer Android versions: 9 to 12, 16 and 17. (The Android 8 image can't be used: its
+          # own system screen crashes when anything shows over the lock screen.) Android 17 silences apps
+          # that sound in the background without a good reason, and may do so to the phone's speech engine.
+          - scenario: one-time
+            api: 28
+          - scenario: one-time
+            api: 29
+          - scenario: one-time
+            api: 30
+          - scenario: one-time-no-pin
+            api: 29
+          - scenario: one-time-no-pin
+            api: 36
+            image: google_apis
+          - scenario: one-time
+            api: 31
+          - scenario: one-time
+            api: 36
+            image: google_apis
+          - scenario: voice
+            api: 36
+            image: google_apis
+          - scenario: one-time
+            api: "37.0"
+          - scenario: voice
+            api: "37.0"
+            image: google_apis
+          # Newer phones use 16 KB memory pages, which some native code can't handle.
+          - scenario: natural-voice
+            api: "37.0"
+            image: google_apis_ps16k
+    env:
+      RING_PHOTOS_IN_LOG: "1"
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: WakeWord-Android-preview
+          name: ${{ matrix.file || 'WakeWord-emulator-only' }}
           path: preview
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Open app and verify main screen
+      - name: Ring real alarms and stop them
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.image || 'default' }}
           arch: x86_64
           disable-animations: true
           script: |
             adb install preview/app-release.apk
-            adb logcat -c
-            adb shell monkey -p com.temidayoislearning.wakeword 1
-            sleep 30
-            adb shell uiautomator dump /sdcard/view.xml
-            adb pull /sdcard/view.xml startup-view.xml
-            adb logcat -d -v brief -s ReactNativeJS ReactNative AndroidRuntime > startup-log.txt
-            cat startup-log.txt
-            cat startup-view.xml
-            if grep -q "Something went wrong" startup-view.xml; then exit 1; fi
-            if ! grep -q "SET YOUR ALARM" startup-view.xml; then exit 1; fi
-            adb shell input swipe 160 540 160 250 500
-            sleep 2
-            adb shell uiautomator dump /sdcard/voice.xml
-            adb shell cat /sdcard/voice.xml > voice-before.xml
-            python3 -c 'import xml.etree.ElementTree as E,re,subprocess; n=next(x for x in E.parse("voice-before.xml").iter() if x.get("text")=="Accent & voice"); a=list(map(int,re.findall("[0-9]+",n.get("bounds")))); subprocess.run(["adb","shell","input","tap",str((a[0]+a[2])//2),str((a[1]+a[3])//2)],check=True)'
-            sleep 3
-            adb shell uiautomator dump /sdcard/voice-open.xml
-            adb shell cat /sdcard/voice-open.xml > voice-open.xml
-            if ! grep -q "Available accents" voice-open.xml; then exit 1; fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: wakeword-startup-check
-          path: |
-            startup-log.txt
-            startup-view.xml
-            voice-open.xml
-          if-no-files-found: ignore
+            python3 artifacts/wakeword/scripts/ring_check.py ${{ matrix.scenario }}
