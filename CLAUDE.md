@@ -12,6 +12,7 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 - `app/index.tsx`: scheduling, ringing, stop and snooze logic, the ring screen, and which tab or overlay shows.
 - Screens in `components/`: `AlarmsTab` (home), `AlarmEditor` (one alarm: `TimeWheel`, words, days) with its pages `VoiceModePicker` and `MoreOptions`, `SleepTab` (night clock, nap, `WindDownCard`, `BedtimeRoutineCard`, reminder), `SleepStats` (Mornings tab), `NightClock`.
 - Shared pieces in `components/`: `ExpandRow` (one line per feature), `Choices` (chips, switches, help text), `Buttons`, `ConfirmSheet`, `HoldToStopButton`.
+- Languages: `lib/language.ts` (the list, translating, the voice that fits), `LanguagePicker`, `Translated` (Google's badge, problems), `hooks/useTranslator.ts`, `hooks/usePhoneVoices.ts`, `Translate.kt` (Google's ML Kit, on the phone).
 - Natural voices: `lib/naturalVoices.ts` (the voices, and when clips are made), `lib/speakable.ts` (shorthand to words), `hooks/useVoicePreview.ts` (Listen), `NaturalVoice.kt` (makes clips), `natural-voice.gradle` (downloads engine and model at build time), `NOTICE.md` (licences).
 - `lib/alarm.ts`: the alarm type, defaults for a new alarm, and how alarms are described in words.
 - `lib/alarmNotifications.ts`: schedules an alarm and all its hidden parts; falls back to JS notifications when native alarms are unavailable.
@@ -30,6 +31,8 @@ The service's type is `systemExempted`, which Android keeps for exact alarms. Go
 
 **Natural voices are never made while an alarm rings**, because that takes seconds and about 200 MB of memory. The clip is made while the alarm is being edited or saved, and filled in a few seconds after the app opens if it is missing. Ringing only plays the file. If making a clip crashes the app, no more are made for a day: after two crashes in a row Android may stop starting the app for its alarms. The weather is therefore read by the phone's own voice, in a pause of the looping clip.
 
+**Words are translated while the alarm is edited, never when it rings.** `phrase` holds the translation and `original` what was typed, until someone edits it. `language` is the alarm's language, `voiceLanguage` that of its phone voice, which is also the backup. The natural voice is told the language, and it is part of the clip's name. Google's part would start with the app, so with every alarm too: the config plugin removes its `MlKitInitProvider`, and `Translate.kt` starts it on first use.
+
 ## Rules that protect the alarm
 - **Stop exists only on the ring screen.** So whenever the phone is sounding, the ring screen must be up with Stop fully visible. The app asks the phone what is sounding (`getRingingAlarm`). Never decide it from the saved alarms (a one-time alarm is already off when the app opens) or from the launch link (Android replays old ones).
 - The offline alarm is the guaranteed layer. Weather, glow, surf and stats are extras: they may never delay, move, skip or cancel a normal alarm.
@@ -46,7 +49,7 @@ The first layout put every feature on one page: 76 things to tap for a single al
 
 ## Testing
 - `pnpm install`, `pnpm run typecheck`. A web export with Playwright is good for layout, not for alarms.
-- CI on each PR push: builds the APK and runs `ring_check.py`, mostly on Android 15 emulators (first use, app closed, PIN lock, snooze, naps, restart, force stop, small screen), and a few alarms on Android 9 to 17. Only one check runs the phone's file; the others run the same app built for emulators. It finds things by `testID`, so rename those in both places. The iOS compile is often cancelled because GitHub has no free Mac; that is not a code failure.
+- CI on each PR push: builds the APK and runs `ring_check.py`, mostly on Android 15 emulators (first use, app closed, PIN lock, snooze, naps, another language, restart, force stop, small screen), and a few alarms on Android 9 to 17. Only one check runs the phone's file; the others run the same app built for emulators. It finds things by `testID`, so rename those in both places. The iOS compile is often cancelled because GitHub has no free Mac; that is not a code failure.
 - The label `play-store` on a PR builds the store bundle (`wakeword-store.yml`), tests it as Play delivers it, and takes the store pictures. Remove the label and add it again to repeat.
 - An emulator can't show that the voice is audible, or how a phone maker's battery saver behaves. Only one background alarm has been heard on a real phone (8 Nov). Report tested and untested separately.
 
@@ -58,7 +61,8 @@ The first layout put every feature on one page: 76 things to tap for a single al
 - Alarms will not ring after a restart until the phone is unlocked once (Android storage encryption).
 - If Android's full-screen permission is off, a locked phone shows only a notification; opening the app then shows the ring screen.
 - Android 11 and older can leave the screen dark when an alarm opens the ring screen, so `lightScreen` switches it on. Never light the screen before the ring screen is open: with the screen on and no PIN, Android shows an alarm only as a small notification (that is also why the sunrise glow opens the ring screen itself).
-- Phone voices come from the phone's TTS engine. Quality and availability vary, and the phrase is never translated. The online-voice disclosure must stay.
+- Phone voices come from the phone's TTS engine. Quality and availability vary. The online-voice disclosure must stay.
+- Translations are for simple phrases, and nobody who speaks the languages has checked them. Each language is a download of 30 to 50 MB. Google sets rules for showing them, and ML Kit sends Google technical details: see `NOTICE.md` before changing the badge, the wording or the privacy texts.
 - Natural voices add about 130 MB to the app. They read letters, not meaning: `speakable.ts` writes out shorthand for them, and 5 steps instead of 10 makes them drop words. Six of the ten voices are offered; some of the others dropped words in testing. Supertone no longer develops the model.
 - Weather comes from Open-Meteo: free for non-commercial use only, and it must be credited in the app.
 - iOS: AlarmKit cannot speak a phrase or play a recording as the alarm sound. Never claim Android-equivalent reliability on iOS. WakeWord does not track sleep; never imply that it does.

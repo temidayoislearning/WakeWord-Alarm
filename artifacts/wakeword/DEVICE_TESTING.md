@@ -74,19 +74,24 @@ Result: ✅ worked · ❌ failed (say what happened) · ⬜ not tested
 | N4 | Rings on a locked phone | Alarm 3 min ahead, close WakeWord, lock the phone: the same voice wakes you, as loud as a phone voice would be | ⬜ | |
 | N5 | Works offline | Airplane mode, new words, set an alarm: it is still the natural voice | ⬜ | |
 | N6 | Your names and shorthand | Words with a name, "6am", "5 km" and an emoji: is it said as you would say it? | ⬜ | |
-| N7 | Another language | Type in a language you speak: is it right? | ⬜ | |
+| N7 | Another language | Pick a language you speak next to the words: does the voice say it as you would? | ⬜ | |
 | N8 | Weather | Weather on: the phone's voice reads it between your words, then the natural voice carries on | ⬜ | |
 | N9 | Old alarms | An alarm from an earlier build still rings in its old voice, until you pick a natural one | ⬜ | |
 
-### Language picker (PR #3)
+### Other languages (PR #4)
+Reported on 25 Dec: picking a language only changed the accent, and the alarm still spoke English when
+it rang. (So an alarm did ring and speak, but on which phone, and whether it was locked, isn't known.)
+Since then the words are translated too.
+
 | # | Test | How | Result | Date / phone / build |
 |---|------|-----|--------|----------------------|
-| L1 | Languages listed | Voice > Phone > Language: are your phone's languages there? The ones that need internet come last, under their own heading | ⬜ | |
-| L2 | Accents follow language | Pick a non-English language: Accent shows only that language | ⬜ | |
-| L3 | No translation note | A non-English language shows "WakeWord doesn't translate…" | ⬜ | |
-| L4 | Preview speaks the language | Type a phrase in that language, tap Listen | ⬜ | |
-| L5 | Alarm rings in that language | Set the alarm, lock the phone, let it ring | ⬜ | |
-| L6 | Old alarms unchanged | An alarm made before this build still rings in its English voice | ⬜ | |
+| L1 | It really speaks the language | New alarm, tap "English" beside the words, pick Spanish: the words turn into Spanish, and Listen says them in Spanish | ⬜ | |
+| L2 | The alarm rings in it | Set that alarm, close WakeWord, turn the internet off and lock the phone: it still wakes you in Spanish | ⬜ | |
+| L3 | Good translations | Try your own words in a language you speak. Which ones come out wrong? | ⬜ | |
+| L4 | Old alarms | Open an alarm that has a foreign voice and English words: it says so, and Translate with Google puts it right | ⬜ | |
+| L5 | Mobile data | Without Wi-Fi, pick a new language: it asks before downloading | ⬜ | |
+| L6 | Phone voices | Voice > Phone: Accent shows only voices for the alarm's language | ⬜ | |
+| L7 | Old alarms unchanged | An alarm made before this build still rings in its English voice | ⬜ | |
 
 ### Layout, colours and features (PR #4)
 | # | Test | How | Result | Date / phone / build |
