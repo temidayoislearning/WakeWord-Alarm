@@ -99,6 +99,7 @@ class WakeWordAlarmAudioService : Service() {
     // The alarm is ringing now, so close any sunrise glow that led up to it.
     runCatching { endSunriseGlow(this, id) }
     acquireWakeLock()
+    handler.postDelayed({ if (active) lightScreen() }, 1500)
     requestAudioFocus()
     if (rampMs > 0) rampHandler.post(rampTick)
     if (!uri.isNullOrBlank() && playRecording(uri)) return START_NOT_STICKY
@@ -310,6 +311,18 @@ class WakeWordAlarmAudioService : Service() {
         acquire(30 * 60 * 1000L)
       }
     }
+  }
+
+  /**
+   * Opening the ring screen should switch the screen on, but Android 11 and older can leave it dark.
+   * Not done straight away: with the screen already on, Android may show only a small notification.
+   * Android 14 and newer ignore this request.
+   */
+  private fun lightScreen() {
+    val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+    if (power.isInteractive) return
+    @Suppress("DEPRECATION")
+    runCatching { power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "WakeWord:screen").acquire(10_000L) }
   }
 
   private fun releaseWakeLock() {

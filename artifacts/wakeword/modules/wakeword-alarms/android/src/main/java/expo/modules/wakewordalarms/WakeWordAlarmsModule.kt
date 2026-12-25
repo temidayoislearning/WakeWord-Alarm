@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import expo.modules.kotlin.Promise
 import android.speech.tts.TextToSpeech
@@ -191,8 +190,9 @@ class WakeWordAlarmsModule : Module() {
     }
 
     // Phones with navigation buttons put them on a strip that follows the phone's light or dark style, not
-    // the app's: a bright bar under the ring screen at night. This makes the strip see-through, or hides it.
-    AsyncFunction("setNavigationBar") { darkScreen: Boolean, hidden: Boolean ->
+    // the app's: a bright bar under the ring screen at night. This makes the strip see-through. It isn't
+    // hidden on the night clock, because then Android covers the clock with "Viewing full screen".
+    AsyncFunction("setNavigationBar") { darkScreen: Boolean ->
       val activity = appContext.currentActivity ?: RingOverLockScreenListener.activity ?: return@AsyncFunction
       activity.runOnUiThread {
         val window = activity.window
@@ -200,11 +200,7 @@ class WakeWordAlarmsModule : Module() {
         // Android 7 can only draw white buttons, so a light screen keeps a dark strip behind them.
         @Suppress("DEPRECATION")
         window.navigationBarColor = if (darkScreen || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Color.TRANSPARENT else 0x801B1B1B.toInt()
-        WindowInsetsControllerCompat(window, window.decorView).run {
-          isAppearanceLightNavigationBars = !darkScreen
-          systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-          if (hidden) hide(WindowInsetsCompat.Type.navigationBars()) else show(WindowInsetsCompat.Type.navigationBars())
-        }
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightNavigationBars = !darkScreen
       }
     }
 

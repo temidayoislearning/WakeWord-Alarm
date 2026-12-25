@@ -153,11 +153,9 @@ export default function WakeWordHome() {
     overLockRequestedRef.current = isRinging;
     void setRingOverLockScreen(isRinging).catch(() => undefined);
   }, [isRinging]);
-  // Dark screens stay dark right down to the edge, and the night clock has the whole screen.
-  const nightClockShown = nightClockOpen && !isRinging;
-  useEffect(() => {
-    void setNavigationBar(isRinging || nightClockShown || colors.isDark, nightClockShown).catch(() => undefined);
-  }, [isRinging, nightClockShown, colors.isDark]);
+  // Dark screens stay dark right down to the edge.
+  const darkScreen = isRinging || nightClockOpen || colors.isDark;
+  useEffect(() => { void setNavigationBar(darkScreen).catch(() => undefined); }, [darkScreen]);
   useEffect(() => {
     void loadNap().then((stored) => {
       napRef.current = stored;

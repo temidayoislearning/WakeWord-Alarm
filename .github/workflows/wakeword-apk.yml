@@ -130,16 +130,19 @@ jobs:
             api: 34
             image: google_apis
           # The very file people install: this image can run a phone's processor code, slowly.
-          - scenario: natural-voice
+          - scenario: phone-file
             api: 34
             image: google_apis
             file: WakeWord-Android-preview
-          # Older and newer Android versions: 8, 10, 12, 16 and 17. Android 17 silences apps that make
-          # sound in the background without a good reason, and may do so to the phone's speech engine.
+          # Older and newer Android versions: 9 to 12, 16 and 17. (The Android 8 image can't be used: its
+          # own system screen crashes when anything shows over the lock screen.) Android 17 silences apps
+          # that sound in the background without a good reason, and may do so to the phone's speech engine.
           - scenario: one-time
-            api: 26
+            api: 28
           - scenario: one-time
             api: 29
+          - scenario: one-time
+            api: 30
           - scenario: one-time
             api: 31
           - scenario: one-time

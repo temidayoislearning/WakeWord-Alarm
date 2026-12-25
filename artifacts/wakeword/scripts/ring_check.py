@@ -92,6 +92,8 @@ def stop_button():
     if len(raw) < 16:
         return None
     width, height = struct.unpack('<II', raw[:8])
+    if len(raw) < width * height * 4:
+        return None  # nothing to capture while the screen is off
     pixels = raw[len(raw) - width * height * 4:]
     columns = range(40, width - 40, 4)
     best = run = 0
@@ -160,7 +162,8 @@ def playing(content, player=''):
 def muted_by_android():
     """Android 17 silences sound from apps it thinks have no business making any, and only says so here."""
     said = shell('dumpsys audio') + adb('logcat', '-d')
-    return sorted({line.strip()[-200:] for line in said.splitlines() if 'AudioHardening' in line and ('level' in line or 'muted' in line.lower())})
+    # "Would be" is only a warning about a stricter rule for apps made for newer Android versions.
+    return sorted({line.strip()[-200:] for line in said.splitlines() if 'AudioHardening' in line and 'would be' not in line})
 
 
 def clips():
@@ -204,6 +207,10 @@ def photo(name):
 
 def diagnose():
     print('--- on top:', top_activity())
+    print('--- screen:', re.findall(r'mWakefulness=\w+|Display Power: state=\w+', shell('dumpsys power; dumpsys display')),
+          re.findall(r'mCurrentFocus=.*|mShowingLockscreen=\w+|isKeyguardShowing=\w+|mKeyguardOccluded=\w+|KeyguardShowing=\w+', shell('dumpsys window'))[:6])
+    print('--- full-screen alert:', [line[-220:] for line in adb('logcat', '-d').splitlines()
+                                    if re.search(r'full.?screen.?intent|FullScreenIntent|FSI|device wake-up', line, re.I)][-8:])
     print('--- on screen:', [node.get('text') for node in screen() if node.get('text')][:30])
     print('--- app log:')
     print('\n'.join(adb('logcat', '-d', '-v', 'brief', '-s', 'ReactNativeJS', 'AndroidRuntime:E', 'ActivityManager:W').splitlines()[-25:]))
@@ -711,6 +718,21 @@ def natural_voice():
         hold_to_stop(spot)
 
 
+def phone_file():
+    """The very file people install. This emulator translates its code, which is slow, so the alarm says very little."""
+    make_alarm(phrase='Wake up')
+    made = wait_for(clips, 420, every=3)
+    print('the natural voice', 'was made' if made else 'was still being made after 7 minutes, so it could not be checked here')
+    report('the app is still running', shell(f'pidof {PACKAGE}').strip())
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report('the alarm speaks', wait_for(lambda: playing('SPEECH', 'MediaPlayer' if made else ''), 30))
+    spot = expect_ring_screen('ring screen shows over the PIN lock', seconds=90)
+    if spot:
+        hold_to_stop(spot)
+
+
 def natural_voice_missing():
     """The clip is gone, and this phone has no speech engine: the alarm must still sound, as a tone."""
     make_alarm()
@@ -854,7 +876,7 @@ def force_stopped():
 
 SCENARIOS = {
     'natural-voice': natural_voice, 'natural-voice-missing': natural_voice_missing, 'natural-voice-weather': natural_voice_weather,
-    'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone,
+    'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone, 'phone-file': phone_file,
     'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
