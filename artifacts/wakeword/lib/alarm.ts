@@ -1,5 +1,6 @@
 import { formatSleepIn, hasWeekend } from '@/lib/sleepIn';
 import { DEFAULT_NATURAL_VOICE, NATURAL_VOICES_AVAILABLE, naturalVoiceName, naturalVoiceOf } from '@/lib/naturalVoices';
+import { PHRASE_IDEAS } from '@/lib/phrases';
 import { getVoiceMode, type VoiceModeId } from '@/lib/voiceModes';
 
 export type WakeAlarm = {
@@ -53,7 +54,6 @@ export const WEEKDAYS = [
 ];
 
 export const DEFAULT_VOICE: VoiceModeId = 'focused';
-export const PHRASE_IDEAS = ['Good morning! Time to get up', 'Gym time, let’s go', 'Your 9 AM class starts soon', 'Take your medicine'];
 export const PHRASE_LIMIT = 60;
 export const RAMP_OPTIONS = [0, 30, 60, 120];
 export const SNOOZE_OPTIONS = [5, 10, 15];

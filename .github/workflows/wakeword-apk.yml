@@ -136,6 +136,9 @@ jobs:
             image: google_apis
           - scenario: language
             api: 30
+          - scenario: translations
+            api: 34
+            image: google_apis
           # The very file people install: this image can run a phone's processor code, slowly.
           - scenario: phone-file
             api: 34

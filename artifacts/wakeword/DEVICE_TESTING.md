@@ -87,7 +87,7 @@ Since then the words are translated too.
 |---|------|-----|--------|----------------------|
 | L1 | It really speaks the language | New alarm, tap "English" beside the words, pick Spanish: the words turn into Spanish, and Listen says them in Spanish | ⬜ | |
 | L2 | The alarm rings in it | Set that alarm, close WakeWord, turn the internet off and lock the phone: it still wakes you in Spanish | ⬜ | |
-| L3 | Good translations | Try your own words in a language you speak. Which ones come out wrong? | ⬜ | |
+| L3 | Good translations | In a language you speak, read the four suggestions (Another idea), then try words of your own. Which ones are wrong? | ⬜ | |
 | L4 | Old alarms | Open an alarm that has a foreign voice and English words: it says so, and Translate with Google puts it right | ⬜ | |
 | L5 | Mobile data | Without Wi-Fi, pick a new language: it asks before downloading | ⬜ | |
 | L6 | Phone voices | Voice > Phone: Accent shows only voices for the alarm's language | ⬜ | |

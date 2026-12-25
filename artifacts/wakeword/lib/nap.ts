@@ -9,7 +9,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const NAP_ID = 'wakeword-nap';
 export const NAP_OPTIONS = [10, 20, 30, 45, 60, 90] as const;
-export const NAP_PHRASE = "Nap's over. Time to get up.";
 const STORAGE_KEY = 'wakeword.nap.v1';
 
 /** `phrase` and `language` are there if it speaks another language than English. */

@@ -12,7 +12,7 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 - `app/index.tsx`: scheduling, ringing, stop and snooze logic, the ring screen, and which tab or overlay shows.
 - Screens in `components/`: `AlarmsTab` (home), `AlarmEditor` (one alarm: `TimeWheel`, words, days) with its pages `VoiceModePicker` and `MoreOptions`, `SleepTab` (night clock, nap, `WindDownCard`, `BedtimeRoutineCard`, reminder), `SleepStats` (Mornings tab), `NightClock`.
 - Shared pieces in `components/`: `ExpandRow` (one line per feature), `Choices` (chips, switches, help text), `Buttons`, `ConfirmSheet`, `HoldToStopButton`.
-- Languages: `lib/language.ts` (the list, translating, the voice that fits), `LanguagePicker`, `Translated` (Google's badge, problems), `hooks/useTranslator.ts`, `hooks/usePhoneVoices.ts`, `Translate.kt` (Google's ML Kit, on the phone).
+- Languages: `lib/language.ts` (the list, translating, the voice that fits), `lib/phrases.ts` (the app's own suggestions, written by hand in 31 languages), `LanguagePicker`, `Translated` (Google's badge, problems), `hooks/useTranslator.ts`, `hooks/usePhoneVoices.ts`, `Translate.kt` (Google's ML Kit, on the phone).
 - Natural voices: `lib/naturalVoices.ts` (the voices, and when clips are made), `lib/speakable.ts` (shorthand to words), `hooks/useVoicePreview.ts` (Listen), `NaturalVoice.kt` (makes clips), `natural-voice.gradle` (downloads engine and model at build time), `NOTICE.md` (licences).
 - `lib/alarm.ts`: the alarm type, defaults for a new alarm, and how alarms are described in words.
 - `lib/alarmNotifications.ts`: schedules an alarm and all its hidden parts; falls back to JS notifications when native alarms are unavailable.

@@ -1,14 +1,15 @@
 /**
  * An alarm in another language: its words are translated on the phone by Google's translator
- * (Translate.kt), and a voice that speaks the language says them.
+ * (Translate.kt), and a voice that speaks the language says them. The app's own suggestions come
+ * translated already (phrases.ts).
  *
  * All of this happens while the alarm is being edited. A ringing alarm only says what was saved.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { AlarmDraft, WakeAlarm } from '@/lib/alarm';
-import { NAP_PHRASE } from '@/lib/nap';
 import { DEFAULT_NATURAL_VOICE, NATURAL_LANGUAGES, naturalVoiceOf } from '@/lib/naturalVoices';
+import { isOwnPhrase, NAP_PHRASE, ownPhrase } from '@/lib/phrases';
 import { canTranslate, translate, type DeviceVoice, type TranslationProblem } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 /** Every language Google can translate, by the code Google uses, with its own name for itself. */
@@ -59,6 +60,12 @@ export function voiceIn(draft: AlarmDraft, code: string, voices: DeviceVoice[]):
   };
 }
 
+/** Whether an alarm's words are Google's translation, which has to be said wherever they can be changed. */
+export const byGoogle = (draft: AlarmDraft) => draft.original !== undefined && !isOwnPhrase(draft.phrase, languageOf(draft));
+
+/** "Time to get up" isn't a whole sentence, and in Arabic it came back as "time to get what arrives". This makes it one. */
+const wholeSentence = (words: string) => words.replace(/(^|[.!?,;:]\s*)time (to|for)\b/gi, '$1It is time $2');
+
 export type InLanguage = { change: Partial<AlarmDraft>; problem?: undefined } | { change?: undefined; problem: TranslationProblem };
 
 /** What has to change for an alarm to speak `code`: the voice, and its words if they are in another language. */
@@ -66,18 +73,22 @@ export async function inLanguage(draft: AlarmDraft, code: string, voices: Device
   const voice = voiceIn(draft, code, voices);
   // Always from the words someone typed, never a translation of a translation.
   const words = draft.original ?? draft.phrase;
+  const own = ownPhrase(words, code);
+  if (own) return { change: { ...voice, phrase: own, original: own === words ? undefined : words } };
   if (!words.trim() || !canTranslateInto(code)) return { change: { ...voice, phrase: words, original: undefined } };
-  const result = await translate(words.trim(), code, mobileData ? 'always' : 'wifi', inUse);
+  const result = await translate(wholeSentence(words.trim()), code, mobileData ? 'always' : 'wifi', inUse);
   if (result.problem) return { problem: result.problem };
-  const translated = result.text.trim();
   if (code !== 'en') void prepareNapWords(code, inUse);
-  return { change: { ...voice, phrase: translated, original: translated === words.trim() ? undefined : words } };
+  // They may have been in that language all along.
+  return { change: result.from === code ? { ...voice, phrase: words, original: undefined } : { ...voice, phrase: result.text.trim(), original: words } };
 }
 
 const NAP_WORDS_KEY = 'wakeword.nap-words.v1';
 
 /** What a nap says in the language of your alarms. */
 export async function napWords(code: string): Promise<string | null> {
+  const own = ownPhrase(NAP_PHRASE, code);
+  if (own) return own;
   try {
     return (JSON.parse((await AsyncStorage.getItem(NAP_WORDS_KEY)) ?? '{}') as Record<string, string>)[code] ?? null;
   } catch {

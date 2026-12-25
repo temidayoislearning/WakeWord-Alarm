@@ -19,11 +19,12 @@ import { useScreenInsets } from '@/hooks/useScreenInsets';
 import { useTranslator } from '@/hooks/useTranslator';
 import { useVoicePreview } from '@/hooks/useVoicePreview';
 import {
-  extrasOf, formatCountdown, minutesUntil, PHRASE_IDEAS, PHRASE_LIMIT, REPEAT_DAYS, repeatChoice, WEEKDAYS,
+  extrasOf, formatCountdown, minutesUntil, PHRASE_LIMIT, REPEAT_DAYS, repeatChoice, WEEKDAYS,
   type AlarmDraft, type RepeatChoice, type WakeAlarm,
 } from '@/lib/alarm';
-import { canTranslateInto, languageName, languageOf } from '@/lib/language';
+import { byGoogle, canTranslateInto, languageName, languageOf, voiceIn } from '@/lib/language';
 import { naturalVoiceOf, prepareNaturalVoice } from '@/lib/naturalVoices';
+import { PHRASE_IDEAS } from '@/lib/phrases';
 import { schedulingParts } from '@/lib/sleepIn';
 import { VOICE_LICENCE } from '@/lib/voiceLicence';
 import type { City } from '@/lib/weather';
@@ -139,6 +140,12 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, langua
     setLanguageFrom(from);
     setPage('language');
   };
+  /** Speak the language without a translation. */
+  const typeItMyself = (code: string) => {
+    translator.cancel();
+    change({ ...voiceIn(draft, code, phone.voices), phrase: draft.original ?? draft.phrase, original: undefined });
+    setPage(languageFrom);
+  };
 
   const chooseRepeat = (choice: RepeatChoice) => {
     setPickingDays(choice === 'custom');
@@ -160,8 +167,8 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, langua
     setWordsMissing(false);
     const idea = { phrase: PHRASE_IDEAS[(ideaIndex + 1) % PHRASE_IDEAS.length], original: undefined };
     // The ideas are in English. In another language, one arrives already translated.
-    if (canTranslateInto(language) && language !== 'en') void translator.translate({ ...draft, ...idea }, language);
-    else change(idea);
+    if (language === 'en') change(idea);
+    else void translator.translate({ ...draft, ...idea }, language);
   };
   const extras = extrasOf(draft, Platform.OS !== 'ios').join(', ');
 
@@ -174,12 +181,14 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, langua
         </View>
         <KeyboardAwareScrollViewCompat key={page} bottomOffset={24} contentContainerStyle={styles.content} style={styles.scroll} showsVerticalScrollIndicator={false}>
           {page === 'voice' ? <VoiceModePicker draft={draft} onChange={change} phone={phone} onOpenLanguage={() => openLanguage('voice')} onOpenLicence={() => setPage('licence')} />
-            : page === 'language' ? <LanguagePicker draft={draft} onChange={change} phone={phone} translator={translator} onAbout={() => setPage('translations')} onPicked={() => setPage(languageFrom)} />
+            : page === 'language' ? <LanguagePicker draft={draft} phone={phone} translator={translator} onAbout={() => setPage('translations')} onPicked={() => setPage(languageFrom)} />
             : page === 'translations' ? <AboutTranslations />
             : page === 'more' ? <MoreOptions draft={draft} onChange={change} city={city} onCityChange={onCityChange} />
             : <Text selectable style={[styles.licence, { color: colors.foreground }]}>{VOICE_LICENCE}</Text>}
         </KeyboardAwareScrollViewCompat>
         <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+          {/* Here and not in the list, where it could be out of sight. */}
+          {page === 'language' ? <TranslationStatus translator={translator} voices={phone.voices} onDone={() => setPage(languageFrom)} onType={typeItMyself} /> : null}
           <BigButton label="Done" onPress={back} testID="page-done" />
         </View>
       </View>
@@ -235,7 +244,7 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, langua
           {wordsMissing ? <View style={styles.problem}><Problem testID="words-missing">Add a few words for your alarm to say.</Problem></View> : null}
           {draft.original ? (
             <View style={styles.translated} testID="translated">
-              <TranslatedByGoogle />
+              {byGoogle(draft) ? <TranslatedByGoogle /> : null}
               <Help>From “{draft.original}”</Help>
             </View>
           ) : null}
@@ -332,5 +341,5 @@ const styles = StyleSheet.create({
   days: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
   day: { flex: 1, maxWidth: 46, aspectRatio: 1, borderRadius: 23, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   dayText: { fontFamily: 'Inter_600SemiBold', fontSize: 15 },
-  footer: { paddingHorizontal: 20, paddingTop: 10, width: '100%', maxWidth: 560, alignSelf: 'center' },
+  footer: { paddingHorizontal: 20, paddingTop: 10, gap: 8, width: '100%', maxWidth: 560, alignSelf: 'center' },
 });

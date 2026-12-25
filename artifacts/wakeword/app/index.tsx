@@ -41,7 +41,8 @@ import { baseAlarmId, hasWeekend, partForId, schedulingParts } from '@/lib/sleep
 import { earlyId, isEarlyId, nextRing, refreshEarlyRings, withoutEarly, type EarlyRing } from '@/lib/earlyRing';
 import { fetchWeatherLine, loadCity, saveCity, syncCity, type City } from '@/lib/weather';
 import { recordBedtime, recordRing, recordSnooze, recordStop } from '@/lib/sleepLog';
-import { loadNap, NAP_ID, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
+import { loadNap, NAP_ID, saveNap, type Nap } from '@/lib/nap';
+import { NAP_PHRASE } from '@/lib/phrases';
 import { nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
 import { acknowledgeDismissedOneTimeAlarms, cancelNativeAlarm, getDismissedOneTimeAlarms, getRingingAlarm, openNativeAlarmSettings, restoreNativeAlarms, setNavigationBar, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings, type RingingAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';

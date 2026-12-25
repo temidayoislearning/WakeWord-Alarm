@@ -273,14 +273,7 @@ def make_alarm(once=False, glow=None, early=None, phrase=None):
     start_app(MONDAY.replace(hour=6, minute=30))
     tap(scroll_to(id='new-alarm'))
     if phrase:
-        tap(scroll_to(id='phrase-input'))
-        shell('input keyevent' + ' 112' * 40 + ' 67' * 40)  # deletes the suggested words, on both sides of the cursor
-        shell(f"input text '{phrase.replace(' ', '%s')}'")
-        time.sleep(1)
-        photo('keyboard')
-        if 'mInputShown=true' in shell('dumpsys input_method'):
-            shell('input keyevent 4')
-            time.sleep(1)
+        type_words(phrase, picture='keyboard')
     tap(scroll_to(id='once' if once else 'weekdays'))
     if glow or early:
         tap(scroll_to(id='more-row'))
@@ -290,6 +283,19 @@ def make_alarm(once=False, glow=None, early=None, phrase=None):
                 tap(scroll_to(id=choice))
         tap(scroll_to(id='page-done'))
     save_alarm()
+
+
+def type_words(phrase, picture=None):
+    """Replace what the alarm in the editor says."""
+    tap(scroll_to(id='phrase-input'))
+    shell('input keyevent' + ' 112' * 50 + ' 67' * 50)  # deletes the old words, on both sides of the cursor
+    shell(f"input text '{phrase.replace(' ', '%s')}'")
+    time.sleep(1)
+    if picture:
+        photo(picture)
+    if 'mInputShown=true' in shell('dumpsys input_method'):
+        shell('input keyevent 4')
+        time.sleep(1)
 
 
 def save_alarm(button='set-alarm'):
@@ -903,23 +909,24 @@ def language():
     start_app(MONDAY.replace(hour=6, minute=30))
     tap(scroll_to(id='new-alarm'))
     english = words()
-    for code in ('fr', 'ar', 'hi', 'sw'):  # to read afterwards whether they are any good
-        try:
-            pick_language(code)
-        except RuntimeError as missing:
-            print(f'{code}: {missing}')
-            shell('input keyevent 4')
-            time.sleep(1)
-    spanish = pick_language('es')
-    report('the words are in Spanish now', spanish != english and re.search(r'd[ií]a|hora|levant|despert', spanish, re.I), spanish)
-    report('Google is credited', wait_for(lambda: find(screen(), id='translated-by-google'), 10))
-    photo('translated')
+    shell('svc wifi disable; svc data disable')
+    suggested = pick_language('es')
+    report('the suggested words are in Spanish at once, without internet', suggested == '¡Buenos días! Es hora de levantarse', suggested)
+    report('Google is not credited for those', not find(screen(), id='translated-by-google'))
     for _ in range(4):  # all four ideas, back to the first
         before = words()
         tap(scroll_to(id='phrase-idea'))
         wait_for(lambda: words() != before, 20)
         print('IDEA in Spanish:', words())
-    report('the ideas are translated too, and come round again', words() == spanish, words())
+    report('so are the other ideas, and they come round again', words() == suggested, words())
+    report('English brings the English words back', pick_language('en') == english, words())
+    shell('svc wifi enable; svc data enable')
+    wait_for(lambda: '1 received' in shell('ping -c 1 -W 2 dl.google.com'), 60, every=2)
+    type_words('Good morning Sam! Time to get up')
+    spanish = pick_language('es')
+    report('your own words are in Spanish too', 'Sam' in spanish and re.search(r'd[ií]a|hora|levant|despert', spanish, re.I), spanish)
+    report('Google is credited for those', wait_for(lambda: find(screen(), id='translated-by-google'), 10))
+    photo('translated')
     tap(scroll_to(id='weekdays'))
     save_alarm()
     # The clip of these words, read as Spanish: see file() in NaturalVoice.kt.
@@ -959,6 +966,23 @@ def language():
         report('typing it yourself is possible, and it says the words are not German', wait_for(lambda: find(screen(), id='wrong-language') or find(screen(), id='translate-words'), 15))
 
 
+def translations():
+    """No checks: prints what Google makes of words people might type, for someone to read."""
+    start_app(MONDAY.replace(hour=6, minute=30))
+    tap(scroll_to(id='new-alarm'))
+    for phrase in ('Good morning Sam! Time to get up', 'Wake up! You will be late for school', 'Time for school', 'Get up now', 'Time to pray', 'You promised. Gym time!'):
+        type_words(phrase)
+        print(f'WORDS {phrase}')
+        for code in ('ar', 'fr', 'hi', 'id', 'ja', 'ko', 'ru', 'sw'):
+            try:
+                pick_language(code)
+            except RuntimeError as missing:
+                print(f'{code}: {missing}')
+                shell('input keyevent 4')
+                time.sleep(1)
+        pick_language('en')
+
+
 def small_phone():
     """Small phone, larger text and the longest phrase: Stop must still be on the screen."""
     resize(360, 640, font_scale=1.3)
@@ -993,7 +1017,7 @@ def force_stopped():
 SCENARIOS = {
     'natural-voice': natural_voice, 'natural-voice-missing': natural_voice_missing, 'natural-voice-weather': natural_voice_weather,
     'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone, 'phone-file': phone_file,
-    'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'language': language, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
+    'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'language': language, 'translations': translations, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'one-time-no-pin': one_time_no_pin, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,

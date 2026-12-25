@@ -6,13 +6,13 @@ import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View
 import { TextButton } from '@/components/Buttons';
 import { Help } from '@/components/Choices';
 import { RowGroup } from '@/components/ExpandRow';
-import { TranslatedByGoogle, TranslationStatus } from '@/components/Translated';
+import { TranslatedByGoogle } from '@/components/Translated';
 import { useColors } from '@/hooks/useColors';
 import type { PhoneVoices } from '@/hooks/usePhoneVoices';
 import type { Translator } from '@/hooks/useTranslator';
 import { PRIVACY_URL } from '@/lib/about';
 import type { AlarmDraft } from '@/lib/alarm';
-import { languageCode, languageName, languageOf, LANGUAGES, voiceIn } from '@/lib/language';
+import { languageCode, languageName, languageOf, LANGUAGES } from '@/lib/language';
 import { NATURAL_LANGUAGES } from '@/lib/naturalVoices';
 import { canTranslate } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
@@ -25,7 +25,6 @@ export async function openVoiceSettings() {
 
 type Props = {
   draft: AlarmDraft;
-  onChange: (next: Partial<AlarmDraft>) => void;
   phone: PhoneVoices;
   translator: Translator;
   onAbout: () => void;
@@ -34,7 +33,7 @@ type Props = {
 };
 
 /** What language the alarm speaks. Picking one also translates its words, so it really says them in that language. */
-export function LanguagePicker({ draft, onChange, phone: { voices, loading, refresh }, translator, onAbout, onPicked }: Props) {
+export function LanguagePicker({ draft, phone: { voices, loading, refresh }, translator, onAbout, onPicked }: Props) {
   const colors = useColors();
   const translates = canTranslate();
   const current = languageOf(draft);
@@ -55,30 +54,20 @@ export function LanguagePicker({ draft, onChange, phone: { voices, loading, refr
   const pick = async (code: string) => {
     if ((code === current && draft.original) || await translator.translate(draft, code)) onPicked();
   };
-  const typeIt = (code: string) => {
-    translator.cancel();
-    onChange({ ...voiceIn(draft, code, voices), phrase: draft.original ?? draft.phrase, original: undefined });
-    onPicked();
-  };
 
   const row = (code: string) => {
     const own = LANGUAGES[code]?.[1] ?? voices.find((voice) => languageCode(voice.language) === code)?.nativeLanguageName;
     const name = languageName(code, voices);
     const working = translator.busy?.code === code;
     return (
-      <View key={code}>
-        <Pressable accessibilityRole="radio" accessibilityState={{ selected: current === code, checked: current === code, busy: working }} accessibilityLabel={name} testID={`language-${code}`}
-          onPress={() => { void Haptics.selectionAsync().catch(() => undefined); void pick(code); }} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}>
-          <Text style={[styles.name, { color: colors.foreground }]}>
-            {name}{own && own.toLowerCase() !== name.toLowerCase() ? <Text style={{ color: colors.mutedForeground }}> · {own}</Text> : null}
-          </Text>
-          {online.has(code) ? <Text style={[styles.note, { color: colors.mutedForeground }]}>Needs internet</Text> : null}
-          {working ? <ActivityIndicator size="small" color={colors.primary} /> : current === code ? <Feather name="check-circle" size={20} color={colors.primary} /> : null}
-        </Pressable>
-        {working || translator.problem?.code === code ? (
-          <View style={styles.status}><TranslationStatus translator={translator} voices={voices} onDone={onPicked} onType={typeIt} /></View>
-        ) : null}
-      </View>
+      <Pressable key={code} accessibilityRole="radio" accessibilityState={{ selected: current === code, checked: current === code, busy: working }} accessibilityLabel={name} testID={`language-${code}`}
+        onPress={() => { void Haptics.selectionAsync().catch(() => undefined); void pick(code); }} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.6 : 1 }]}>
+        <Text style={[styles.name, { color: colors.foreground }]}>
+          {name}{own && own.toLowerCase() !== name.toLowerCase() ? <Text style={{ color: colors.mutedForeground }}> · {own}</Text> : null}
+        </Text>
+        {online.has(code) ? <Text style={[styles.note, { color: colors.mutedForeground }]}>Needs internet</Text> : null}
+        {working ? <ActivityIndicator size="small" color={colors.primary} /> : current === code ? <Feather name="check-circle" size={20} color={colors.primary} /> : null}
+      </Pressable>
     );
   };
   const group = (title: string | null, codes: string[], help?: string) => codes.length ? (
@@ -92,7 +81,7 @@ export function LanguagePicker({ draft, onChange, phone: { voices, loading, refr
   return (
     <View style={styles.page}>
       {translates
-        ? group('Translate with Google', natural, 'Pick a language and your alarm says your words in it. Each new one is a download of 30 to 50 MB, just once.')
+        ? group('Translate with Google', natural, 'Pick a language and your alarm says your words in it. Words of your own need a download of 30 to 50 MB, once for each language.')
         : <Help>Type your words in the language you pick.</Help>}
       {group(translates ? 'With your phone’s voice' : null, phoneOnly)}
       {group('Type these yourself', untranslated, 'Your phone can speak these, but Google can’t translate into them here.')}
@@ -134,6 +123,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16 },
   name: { fontFamily: 'Inter_500Medium', fontSize: 15, flex: 1 },
   note: { fontFamily: 'Inter_400Regular', fontSize: 13 },
-  status: { paddingHorizontal: 16, paddingBottom: 10 },
   links: { flexDirection: 'row', justifyContent: 'space-between' },
 });
