@@ -226,11 +226,11 @@ def prepare():
     resize(WIDTH, HEIGHT)
 
 
-def resize(width, height, font_scale=1.0):
+def resize(width, height, font_scale=1.0, density=160):
     global WIDTH, HEIGHT, BOTTOM
     WIDTH, HEIGHT = width, height
     shell(f'wm size {width}x{height}')
-    shell('wm density 160')  # one pixel per dp keeps the arithmetic simple
+    shell(f'wm density {density}')  # at 160 one pixel is one dp, which keeps the arithmetic simple
     shell(f'settings put system font_scale {font_scale}')
     time.sleep(2)
     windows = shell('dumpsys window')
@@ -338,7 +338,12 @@ def screen_off(pin=True):
 
 def ring_at(when, name='alarm rings on time'):
     set_clock(when - timedelta(seconds=8))
-    return report(name, wait_for(ringing, 40), f'phone clock {device_time():%H:%M:%S}')
+    rang = report(name, wait_for(ringing, 40), f'phone clock {device_time():%H:%M:%S}')
+    if rang and int(shell('getprop ro.build.version.sdk').strip() or 0) >= 34:
+        types = re.findall(r'isForeground=true.*? types=(?:0x)?0*([0-9a-fA-F]+)', shell(f'dumpsys activity services {PACKAGE}'))
+        if types:
+            report("Android accepts it as an alarm's service", '400' in types, f'types {types}')
+    return rang
 
 
 def open_from_notification():

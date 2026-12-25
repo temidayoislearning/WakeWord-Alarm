@@ -109,3 +109,37 @@ jobs:
           script: |
             java -jar store/bundletool.jar install-apks --apks=store/test.apks --adb="$(which adb)"
             python3 artifacts/wakeword/scripts/ring_check.py ${{ matrix.scenario }}
+
+  pictures:
+    name: Take the store pictures
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      RING_PHOTOS_IN_LOG: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: WakeWord-store-test
+          path: store
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: |
+            java -jar store/bundletool.jar install-apks --apks=store/test.apks --adb="$(which adb)"
+            python3 artifacts/wakeword/scripts/store_pictures.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: WakeWord-store-pictures
+          path: ring-*.png
+          retention-days: 14

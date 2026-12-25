@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -93,7 +94,7 @@ class WakeWordAlarmAudioService : Service() {
       .setContentIntent(open)
       .setFullScreenIntent(open, true)
       .build()
-    startForeground(id.hashCode().let { if (it == 0) 1 else it }, notification)
+    showWhileRinging(id.hashCode().let { if (it == 0) 1 else it }, notification)
 
     // The alarm is ringing now, so close any sunrise glow that led up to it.
     runCatching { endSunriseGlow(this, id) }
@@ -109,6 +110,20 @@ class WakeWordAlarmAudioService : Service() {
     if (sayWeather) fetchWeather { weatherLine = it }
     startSpeech(mode, voiceId, voiceLanguage)
     return START_NOT_STICKY
+  }
+
+  /**
+   * Makes this a foreground service, without which Android would silence it. "System exempted" is the
+   * type Android keeps for exact alarms. "Media playback" is meant for sound that someone starts by
+   * hand, so it is only the fallback, for a phone that refuses the first.
+   */
+  private fun showWhileRinging(id: Int, notification: Notification) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return startForeground(id, notification)
+    try {
+      startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+    } catch (_: Exception) {
+      startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+    }
   }
 
   /** Calls [then] on the main thread if the weather arrives while this alarm still rings. */

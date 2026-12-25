@@ -16,7 +16,8 @@ const withWakeWordAndroidAlarmManifest = (config) =>
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.VIBRATE',
       'android.permission.FOREGROUND_SERVICE',
-      'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
+      'android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED', // ringing alarms
+      'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', // wind-down sounds
     ];
     for (const name of requiredPermissions) {
       if (!permissions.some((item) => item.$['android:name'] === name)) {
@@ -37,7 +38,7 @@ const withWakeWordAndroidAlarmManifest = (config) =>
       application.service.push({ $: {
         'android:name': 'expo.modules.wakewordalarms.WakeWordAlarmAudioService',
         'android:exported': 'false',
-        'android:foregroundServiceType': 'mediaPlayback',
+        'android:foregroundServiceType': 'systemExempted|mediaPlayback',
       } });
     }
     // Silent sunrise glow before an alarm. Only this small screen may appear over the lock
