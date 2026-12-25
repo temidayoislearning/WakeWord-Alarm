@@ -600,13 +600,18 @@ def nap_closed():
         hold_to_stop(spot)
 
 
-def gradual_wake():
+def gradual_wake_no_pin():
+    """Glow, then surf, then the alarm, on a phone without a PIN. With the screen on, Android won't open the ring screen."""
+    gradual_wake(pin=False)
+
+
+def gradual_wake(pin=True):
     """Glow, then surf, then the alarm, over the PIN lock."""
     make_alarm(glow=10)
     leave_app(kill=True)
-    screen_off()
+    screen_off(pin)
     set_clock(MONDAY.replace(hour=6, minute=49, second=52))
-    report('glow shows over the PIN lock', wait_for(lambda: 'SunriseGlowActivity' in top_activity(), 40), top_activity())
+    report('glow shows over the lock screen', wait_for(lambda: 'SunriseGlowActivity' in top_activity(), 40), top_activity())
     report('the glow does not ring', not ringing())
     set_clock(MONDAY.replace(hour=6, minute=58))
     time.sleep(4)
@@ -880,7 +885,7 @@ SCENARIOS = {
     'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
-    'gradual-wake': gradual_wake, 'reboot': reboot,
+    'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,
 }
 
 if __name__ == '__main__':

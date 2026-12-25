@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Takes the pictures for WakeWord's Google Play page, from the real app on an Android emulator.
 
-    python3 store_pictures.py     (writes ring-<name>.png files, 1080 x 2400)
+    python3 store_pictures.py     (writes ring-<name>.png files, 864 x 1920)
 
 The alarms and mornings in them are made up. It uses ring_check.py's helpers, and like that
 script it clears WakeWord's data, so it only runs on an emulator.
@@ -73,7 +73,7 @@ def reopen():
 def main():
     app.prepare()
     shell('cmd overlay enable com.android.internal.systemui.navbar.gestural')
-    app.resize(1080, 2400, density=420)
+    app.resize(864, 1920, density=336)  # as tall as this emulator can go, in the shape of a modern phone
     app.make_alarm(phrase=PHRASE)
     app.leave_app(kill=True)
     app.edit_saved_data(made_up)

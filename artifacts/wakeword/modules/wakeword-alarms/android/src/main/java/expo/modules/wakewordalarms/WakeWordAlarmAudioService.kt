@@ -96,8 +96,8 @@ class WakeWordAlarmAudioService : Service() {
       .build()
     showWhileRinging(id.hashCode().let { if (it == 0) 1 else it }, notification)
 
-    // The alarm is ringing now, so close any sunrise glow that led up to it.
-    runCatching { endSunriseGlow(this, id) }
+    // The alarm is ringing now, so any sunrise glow that led up to it makes way for the ring screen.
+    runCatching { endSunriseGlow(this, id, ringing = true) }
     acquireWakeLock()
     handler.postDelayed({ if (active) lightScreen() }, 1500)
     requestAudioFocus()

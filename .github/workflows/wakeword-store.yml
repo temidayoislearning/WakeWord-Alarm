@@ -56,7 +56,7 @@ jobs:
           java -jar bundletool.jar validate --bundle=unsigned.aab > /dev/null && echo "The bundle is valid"
           java -jar bundletool.jar build-apks --bundle=unsigned.aab --output=test.apks --ks=test-only.keystore --ks-pass=pass:android --ks-key-alias=androiddebugkey --key-pass=pass:android
           java -jar bundletool.jar get-size total --apks=test.apks --dimensions=ABI | tee sizes.csv
-          biggest=$(tail -n +2 sizes.csv | awk -F, '{print $NF}' | sort -n | tail -1)
+          biggest=$(tail -n +2 sizes.csv | tr -d '\r' | awk -F, '{print $NF}' | sort -n | tail -1)
           echo "Largest download: $((biggest / 1000000)) MB. Google Play's limit is 200 MB." | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$biggest" -lt 200000000 ]
           ls -la

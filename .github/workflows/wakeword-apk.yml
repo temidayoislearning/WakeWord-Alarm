@@ -109,6 +109,7 @@ jobs:
           - nap
           - nap-closed
           - gradual-wake
+          - gradual-wake-no-pin
           - phone-in-use
           - app-open
           - early-ring

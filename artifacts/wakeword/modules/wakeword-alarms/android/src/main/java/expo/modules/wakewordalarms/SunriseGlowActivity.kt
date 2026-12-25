@@ -49,9 +49,20 @@ class SunriseGlowActivity : Activity() {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
       }
 
-    /** Called when the alarm starts ringing, so the ring screen is not stuck behind the glow. */
     fun finishIfShowing() {
       current?.get()?.let { activity -> activity.runOnUiThread { activity.finish() } }
+    }
+
+    /**
+     * Called when alarm [id] starts ringing: the ring screen takes the glow's place. The glow has to open
+     * it, because with the screen on and no PIN, Android would only show the alarm as a small notification.
+     */
+    fun handOver(id: String) {
+      val glow = current?.get() ?: return
+      glow.runOnUiThread {
+        if (glow.inFront) runCatching { glow.startActivity(ringIntentFor(glow, id)) }
+        glow.finish()
+      }
     }
 
     // Sky colours from night to sunrise, at progress 0..1.
@@ -82,6 +93,7 @@ class SunriseGlowActivity : Activity() {
   private var alarmAt = 0L
   private var durationMs = 1L
   private var withSound = false
+  private var inFront = false
   private var surf: SoftSurf? = null
 
   private val tick = object : Runnable {
@@ -142,11 +154,13 @@ class SunriseGlowActivity : Activity() {
 
   override fun onResume() {
     super.onResume()
+    inFront = true
     handler.removeCallbacks(tick)
     handler.post(tick)
   }
 
   override fun onPause() {
+    inFront = false
     handler.removeCallbacks(tick)
     super.onPause()
   }
@@ -203,7 +217,7 @@ internal fun startSunriseGlow(context: Context, glowId: String, glowMinutes: Int
   val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, channelId) else Notification.Builder(context)
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) builder.setTimeoutAfter(durationMs + 5 * 60_000L)
   val notification = builder
-    .setSmallIcon(context.applicationInfo.icon)
+    .setSmallIcon(R.drawable.wakeword_notification)
     .setContentTitle("Sunrise glow")
     .setContentText("Your alarm rings at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(alarmAt))}")
     .setCategory(Notification.CATEGORY_ALARM)
@@ -220,8 +234,8 @@ internal fun startSunriseGlow(context: Context, glowId: String, glowMinutes: Int
   } catch (_: SecurityException) {}
 }
 
-/** Ends any glow for this alarm part: closes the screen and removes its notification. */
-internal fun endSunriseGlow(context: Context, partId: String) {
-  SunriseGlowActivity.finishIfShowing()
+/** Ends any glow for this alarm part and removes its notification. If the alarm is [ringing], its screen takes over. */
+internal fun endSunriseGlow(context: Context, partId: String, ringing: Boolean = false) {
+  if (ringing) SunriseGlowActivity.handOver(partId) else SunriseGlowActivity.finishIfShowing()
   (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(glowNotificationId(partId))
 }
