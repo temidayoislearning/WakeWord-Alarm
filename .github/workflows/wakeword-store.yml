@@ -16,14 +16,6 @@ env:
   BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
 
 jobs:
-  images:
-    name: Newest emulator images
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'play-store'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: '"$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -oE "system-images;android-(3[5-9]|4)[^ ]*x86_64" | sort -u'
-
   bundle:
     name: Build the Play Store bundle
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'play-store'

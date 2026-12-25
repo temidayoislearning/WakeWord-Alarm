@@ -133,7 +133,8 @@ jobs:
             api: 34
             image: google_apis
             file: WakeWord-Android-preview
-          # Older and newer Android versions: 8, 10, 12 and 16.
+          # Older and newer Android versions: 8, 10, 12, 16 and 17. Android 17 silences apps that make
+          # sound in the background without a good reason, and may do so to the phone's speech engine.
           - scenario: one-time
             api: 26
           - scenario: one-time
@@ -146,6 +147,15 @@ jobs:
           - scenario: voice
             api: 36
             image: google_apis
+          - scenario: one-time
+            api: "37.0"
+          - scenario: voice
+            api: "37.0"
+            image: google_apis
+          # Newer phones use 16 KB memory pages, which some native code can't handle.
+          - scenario: natural-voice
+            api: "37.0"
+            image: google_apis_ps16k
     env:
       RING_PHOTOS_IN_LOG: "1"
     steps:
