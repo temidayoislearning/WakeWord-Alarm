@@ -85,6 +85,8 @@ class WakeWordAlarmAudioService : Service() {
     }
     val open = PendingIntent.getActivity(this, id.hashCode(), ringIntentFor(this, id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, channelId) else Notification.Builder(this)
+    // The ring screen opens from this notification, and Android may otherwise hold it back for 10 seconds.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
     val notification = builder.setSmallIcon(R.drawable.wakeword_notification)
       .setContentTitle("WakeWord alarm")
       .setContentText(phrase)

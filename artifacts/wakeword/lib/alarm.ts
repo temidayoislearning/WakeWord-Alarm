@@ -61,10 +61,10 @@ export function nextNaturalVoice(last?: Pick<WakeAlarm, 'naturalVoice' | 'voiceL
   return !last?.voiceLanguage || last.voiceLanguage.toLowerCase().startsWith('en') ? DEFAULT_NATURAL_VOICE : null;
 }
 
-/** A new alarm is ready to save as it is. It keeps the voice of the alarm made before it. */
+/** A new alarm is ready to save as it is: once, at 7:00. It keeps the voice of the alarm made before it. */
 export function newDraft(voice?: Pick<WakeAlarm, 'naturalVoice' | 'voiceMode' | 'voiceId' | 'voiceLanguage'>): AlarmDraft {
   return {
-    hour: 7, minute: 0, phrase: PHRASE_IDEAS[0], days: [0, 1, 2, 3, 4], naturalVoice: nextNaturalVoice(voice),
+    hour: 7, minute: 0, phrase: PHRASE_IDEAS[0], days: [], naturalVoice: nextNaturalVoice(voice),
     voiceMode: voice?.voiceMode ?? DEFAULT_VOICE, voiceId: voice?.voiceId, voiceLanguage: voice?.voiceLanguage,
     snoozeMinutes: 5, rampSeconds: 0, glowMinutes: 0, glowSound: true, sayWeather: false, earlyMinutes: 0, sleepInMinutes: 0,
   };

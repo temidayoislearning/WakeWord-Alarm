@@ -29,6 +29,8 @@ PIN = '1234'
 MONDAY = datetime(2027, 1, 4)
 WIDTH, HEIGHT = 412, 892  # a typical phone, in dp; resize() changes it
 BOTTOM = HEIGHT  # where the navigation bar starts, or the screen ends; resize() measures it
+QUICK = 7  # seconds from the first sound to the ring screen; Android can hold a service's notification back for 10
+rang_at = 0.0
 STOP_COLOUR = (200, 180, 255)  # the default theme's accent, which only the ring screen draws this wide
 results = []
 
@@ -279,8 +281,7 @@ def make_alarm(once=False, glow=None, early=None, phrase=None):
         if 'mInputShown=true' in shell('dumpsys input_method'):
             shell('input keyevent 4')
             time.sleep(1)
-    if once:
-        tap(scroll_to(id='once'))
+    tap(scroll_to(id='once' if once else 'weekdays'))
     if glow or early:
         tap(scroll_to(id='more-row'))
         for row, choice in (('option-gentle', glow and f'glow-{glow}'), ('option-weather', early and f'early-{early}')):
@@ -352,8 +353,10 @@ def screen_off(pin=True):
 
 
 def ring_at(when, name='alarm rings on time'):
+    global rang_at
     set_clock(when - timedelta(seconds=8))
     rang = report(name, wait_for(ringing, 40), f'phone clock {device_time():%H:%M:%S}')
+    rang_at = time.time()
     if rang and int(shell('getprop ro.build.version.sdk').strip() or 0) >= 34:
         types = re.findall(r'isForeground=true.*? types=(?:0x)?0*([0-9a-fA-F]+)', shell(f'dumpsys activity services {PACKAGE}'))
         if types:
@@ -370,9 +373,14 @@ def open_from_notification():
 
 
 def expect_ring_screen(name, seconds=30):
-    """The ring screen is up and its Stop button is fully visible."""
+    """The ring screen is up and its Stop button is fully visible. Straight after a ring, it must be quick too."""
+    global rang_at
+    straight_after = time.time() - rang_at < 3
     spot = wait_for(stop_button, seconds)
+    waited, rang_at = time.time() - rang_at, 0.0
     report(name, spot, f'phone clock {device_time():%H:%M:%S}')
+    if spot and straight_after:
+        report(f'it takes less than {QUICK} seconds', waited < QUICK, f'{waited:.1f} s')
     if not spot:
         photo('no-stop-button')
         diagnose()

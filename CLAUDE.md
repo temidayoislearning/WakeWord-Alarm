@@ -26,7 +26,7 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 
 One alarm can be several native alarms, told apart by id: `<id>~weekend`, `<id>~glow` (silent), `<id>~early` (extra ring for rain or snow). A nap is `wakeword-nap`; a test ring is `test-<id>`.
 
-The service's type is `systemExempted`, which Android keeps for exact alarms. Google Play reviews `mediaPlayback` as sound that someone starts by hand, so that type is for the wind-down sounds, and for ringing only a fallback. Android 17 silences an app that sounds in the background without a foreground service, and gives no error.
+The service's type is `systemExempted`, which Android keeps for exact alarms. Google Play reviews `mediaPlayback` as sound that someone starts by hand, so that type is for the wind-down sounds, and for ringing only a fallback. The ring screen opens from the service's notification, which Android 12 and newer may hold back for 10 seconds, so it must keep `FOREGROUND_SERVICE_IMMEDIATE`: without it, build 165 rang for 11 seconds before the ring screen appeared on Android 14 and newer. Android 17 silences an app that sounds in the background without a foreground service, and gives no error.
 
 **Natural voices are never made while an alarm rings**, because that takes seconds and about 200 MB of memory. The clip is made while the alarm is being edited or saved, and filled in a few seconds after the app opens if it is missing. Ringing only plays the file. If making a clip crashes the app, no more are made for a day: after two crashes in a row Android may stop starting the app for its alarms. The weather is therefore read by the phone's own voice, in a pause of the looping clip.
 
@@ -40,7 +40,7 @@ The service's type is `systemExempted`, which Android keeps for exact alarms. Go
 The first layout put every feature on one page: 76 things to tap for a single alarm, and the user reported that people found it overwhelming. The rules since then:
 - Home shows alarms and one button to add another. Nothing else goes there.
 - A new feature gets one line: in `MoreOptions` if it belongs to an alarm, in `SleepTab` if it belongs to the evening. Its controls and help text appear when that line is tapped.
-- A new alarm must be ready to save as it opens. Every setting has a working default.
+- A new alarm must be ready to save as it opens. Every setting has a working default. It rings once unless the user picks days: weekdays confused people who tried the app at a weekend.
 - Never use a `Modal` or an `Alert`: left open overnight, either would cover the ring screen and hide Stop. Ask with `ConfirmSheet`, and say what went wrong with `Problem`, where it happened.
 - `SleepTab` is hidden behind the other tabs, never unmounted, because its wind-down sound must play on.
 
