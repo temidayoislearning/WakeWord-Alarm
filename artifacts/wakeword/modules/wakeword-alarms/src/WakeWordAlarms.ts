@@ -58,6 +58,7 @@ type WakeWordAlarmsNative = {
   acknowledgeDismissedOneTimeAlarms?(ids: string[]): Promise<void>;
   setRingOverLockScreen?(on: boolean): Promise<void>;
   setWeatherLocation?(latitude: number | null, longitude: number | null): Promise<void>;
+  setNavigationBar?(darkScreen: boolean, hidden: boolean): Promise<void>;
   setNightScreen?(on: boolean, brightness: number | null): Promise<void>;
   makeNaturalVoice?(phrase: string, spoken: string, voice: number): Promise<string | null>;
   keepNaturalVoices?(wanted: { phrase: string; voice: number }[]): Promise<void>;
@@ -140,6 +141,12 @@ export async function acknowledgeDismissedOneTimeAlarms(ids: string[]) {
 export async function setRingOverLockScreen(on: boolean): Promise<void> {
   const module = getNativeModule();
   if (module?.setRingOverLockScreen) await module.setRingOverLockScreen(on);
+}
+
+/** Android: buttons that suit a dark or a light screen, on no strip of their own; or none at all. */
+export async function setNavigationBar(darkScreen: boolean, hidden = false): Promise<void> {
+  const module = getNativeModule();
+  if (module?.setNavigationBar) await module.setNavigationBar(darkScreen, hidden);
 }
 
 /** Night clock: keep the screen awake and, on Android, dim this window (0.01–1; null = normal). */

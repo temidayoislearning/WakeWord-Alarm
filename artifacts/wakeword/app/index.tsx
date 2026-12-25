@@ -43,7 +43,7 @@ import { recordBedtime, recordRing, recordSnooze, recordStop } from '@/lib/sleep
 import { loadNap, NAP_ID, NAP_PHRASE, saveNap, type Nap } from '@/lib/nap';
 import { nextBedtime, rescheduleBedtimeReminders } from '@/lib/bedtimeReminders';
 import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm } from '@/lib/alarmNotifications';
-import { acknowledgeDismissedOneTimeAlarms, cancelNativeAlarm, getDismissedOneTimeAlarms, getRingingAlarm, openNativeAlarmSettings, restoreNativeAlarms, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings, type RingingAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
+import { acknowledgeDismissedOneTimeAlarms, cancelNativeAlarm, getDismissedOneTimeAlarms, getRingingAlarm, openNativeAlarmSettings, restoreNativeAlarms, setNavigationBar, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings, type RingingAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 const STORAGE_KEY = 'wakeword.alarms.v1';
 
@@ -153,6 +153,11 @@ export default function WakeWordHome() {
     overLockRequestedRef.current = isRinging;
     void setRingOverLockScreen(isRinging).catch(() => undefined);
   }, [isRinging]);
+  // Dark screens stay dark right down to the edge, and the night clock has the whole screen.
+  const nightClockShown = nightClockOpen && !isRinging;
+  useEffect(() => {
+    void setNavigationBar(isRinging || nightClockShown || colors.isDark, nightClockShown).catch(() => undefined);
+  }, [isRinging, nightClockShown, colors.isDark]);
   useEffect(() => {
     void loadNap().then((stored) => {
       napRef.current = stored;

@@ -105,6 +105,15 @@ def stop_button():
     return (width // 2, bottom - best // 2) if best >= 60 else None
 
 
+def dark_at_the_bottom():
+    """The strip under the ring screen, where the navigation buttons are, must not light up a dark bedroom."""
+    raw = subprocess.run(['adb', 'exec-out', 'screencap'], capture_output=True, timeout=60).stdout
+    width, height = struct.unpack('<II', raw[:8])
+    pixels = raw[len(raw) - width * height * 4:]
+    rows = [pixels[(y * width + x) * 4:(y * width + x) * 4 + 3] for y in (height - 6, height - 40) for x in range(4, width, 24)]
+    return sorted(max(colour) for colour in rows)[len(rows) // 2] < 90
+
+
 def snooze_button():
     listed = find(screen(), id='snooze-alarm')
     stop = stop_button()
@@ -437,6 +446,13 @@ def opens():
     photo('sleep')
     tap(find(screen(), id='tab-mornings'))
     shows('Mornings opens', id='stats-empty')
+    tap(find(screen(), id='tab-sleep'))
+    tap(scroll_to(id='night-clock-button'))
+    time.sleep(3)
+    photo('night-clock')
+    report('the night clock is dark right down to the edge', dark_at_the_bottom())
+    tap(find(screen(), id='night-clock-close') or (WIDTH - 40, 60))
+    shows('closing it leads back to Sleep', id='night-clock-button')
     shell('input keyevent 4')
     time.sleep(1)
     shows('Back leads home', id='new-alarm')
@@ -450,6 +466,7 @@ def repeating():
     screen_off()
     ring_at(MONDAY.replace(hour=7))
     spot = expect_ring_screen('ring screen shows over the PIN lock')
+    report('it is dark right down to the edge', dark_at_the_bottom())
     photo('repeating')
     if not spot:
         return
