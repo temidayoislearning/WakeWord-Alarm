@@ -4,7 +4,8 @@
     python3 store_pictures.py     (writes ring-<name>.png files, 864 x 1920)
 
 The alarms and mornings in them are made up. It uses ring_check.py's helpers, and like that
-script it clears WakeWord's data, so it only runs on an emulator.
+script it clears WakeWord's data, so it only runs on an emulator. The accents need a system image
+with Google's speech engine, and internet.
 """
 import json
 import re
@@ -87,6 +88,12 @@ def main():
     tap(scroll_to(id='voice-row'))
     time.sleep(1)
     take('voices')
+    tap(scroll_to(id='voice-phone'))
+    tap(scroll_to(id='accent-selector'))
+    if wait_for(lambda: find(screen(), id='accent-panel'), 20):
+        time.sleep(2)
+        take('accents')
+    tap(scroll_to(id='voice-natural'))
     tap(scroll_to(id='page-done'))
     tap(scroll_to(id='more-row'))
     tap(scroll_to(id='option-gentle'))
@@ -96,6 +103,9 @@ def main():
     time.sleep(1)
     shell('input keyevent 4')
     time.sleep(1)
+    unsaved = find(screen(), id='confirm-no')  # the voice was changed and changed back
+    if unsaved:
+        tap(unsaved)
 
     tap(find(screen(), id='tab-sleep'))
     tap(scroll_to(id='sleep-routine'))
