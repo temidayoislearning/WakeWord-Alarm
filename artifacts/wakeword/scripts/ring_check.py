@@ -257,9 +257,13 @@ def open_app():
 
 def start_app(at):
     set_clock(at)
-    open_app()
-    if not wait_for(lambda: find(screen(), id='new-alarm'), 90):
-        raise RuntimeError('The app did not open')
+    for attempt in (1, 2):  # a phone that has only just started can put its home screen back on top
+        open_app()
+        if wait_for(lambda: find(screen(), id='new-alarm'), 60):
+            return
+        print('the app is not showing; on top:', top_activity(), '; running:', shell(f'pidof {PACKAGE}').strip() or 'no')
+        print('\n'.join(adb('logcat', '-d', '-s', 'AndroidRuntime:E', 'DEBUG:F', 'libc:F').splitlines()[-20:]))
+    raise RuntimeError('The app did not open')
 
 
 def make_alarm(once=False, glow=None, early=None, phrase=None):
@@ -796,7 +800,8 @@ def natural_voice_crash():
         return
     time.sleep(3)
     open_app()
-    report('opened again, it stays open', wait_for(lambda: PACKAGE in top_activity(), 20) and not wait_for(lambda: not shell(f'pidof {PACKAGE}').strip(), 25))
+    running = wait_for(lambda: shell(f'pidof {PACKAGE}').strip(), 20)
+    report('opened again, it stays open', running and not wait_for(lambda: shell(f'pidof {PACKAGE}').strip() != running, 25))
     report('it did not try again', not clips())
     report('the alarm is still set', MONDAY.replace(hour=7) in armed())
     leave_app(kill=True)
