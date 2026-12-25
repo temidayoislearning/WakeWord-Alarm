@@ -50,6 +50,13 @@ def made_up(saved):
     }
 
 
+def in_spanish(saved):
+    """Only the first alarm, saying the same in Spanish."""
+    first = json.loads(saved['wakeword.alarms.v1'])[0]
+    first.update(phrase='Buenos días, Sam. Es hora de levantarse', language='es', voiceLanguage='es', glowMinutes=0, rampSeconds=0)
+    return {'wakeword.alarms.v1': json.dumps([first])}
+
+
 def tidy_status_bar(clock):
     shell('settings put global sysui_demo_allowed 1')
     for command in ('enter', f'clock -e hhmm {clock}', 'battery -e level 100 -e plugged false', 'network -e wifi show -e level 4 -e fully true',
@@ -142,6 +149,24 @@ def main():
     if app.expect_ring_screen('the ring screen is up'):
         time.sleep(2)
         take('ring', '0700')
+        app.hold_to_stop(app.stop_button())
+
+    app.leave_app(kill=True)
+    app.edit_saved_data(in_spanish)
+    shell('input keyevent 224')
+    shell('wm dismiss-keyguard')
+    reopen()
+    tap(scroll_to(id='next-alarm'))
+    time.sleep(1)
+    take('language')
+    tap(scroll_to(id='set-alarm'))
+    time.sleep(8)  # long enough to make the Spanish voice too
+    app.leave_app(kill=True)
+    app.screen_off(pin=False)
+    app.ring_at(MONDAY.replace(day=5, hour=7))
+    if app.expect_ring_screen('the ring screen is up in Spanish'):
+        time.sleep(2)
+        take('ring-spanish', '0700')
         app.hold_to_stop(app.stop_button())
 
 
