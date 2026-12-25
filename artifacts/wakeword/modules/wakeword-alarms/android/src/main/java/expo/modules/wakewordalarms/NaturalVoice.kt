@@ -1,7 +1,9 @@
 package expo.modules.wakewordalarms
 
 import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
@@ -81,14 +83,14 @@ internal object NaturalVoice {
     val memory = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     if (memory.isLowRamDevice || ActivityManager.MemoryInfo().also(memory::getMemoryInfo).lowMemory) return null
     target.parentFile?.mkdirs()
-    // Native code can take the whole app down. Words that did so twice are left to the phone's voice
-    // for a day, or the app would crash again every time it opened.
-    val attempts = File(target.path + ".try")
-    if (System.currentTimeMillis() - attempts.lastModified() > DAY_MS) attempts.delete()
-    if (attempts.length() >= 2) return null
-    attempts.appendText("x")
+    // Native code can take the whole app down, and after two crashes in a row Android may not start the
+    // app for its alarms any more. So one crash is enough to use the phone's own voice for a day.
+    val unfinished = File(target.parentFile, "unfinished") // holds the time a clip was begun, until it is done
+    val begun = runCatching { unfinished.readText().toLong() }.getOrNull()
+    if (begun != null && abs(System.currentTimeMillis() - begun) < DAY_MS && !wasClosed(memory, begun)) return null
 
     val started = System.currentTimeMillis()
+    unfinished.writeText("$started")
     val speech = load(context).generateWithConfig(spoken, GenerationConfig().apply {
       sid = voice
       speed = 1f
@@ -97,7 +99,7 @@ internal object NaturalVoice {
       extra = mapOf("seed" to "1", "lang" to "na")
     })
     unloadLater()
-    attempts.delete()
+    unfinished.delete()
     val wav = wav(speech.samples, speech.sampleRate) ?: return null
     // Written under another name first, so an alarm can never find half a clip.
     val part = File(target.path + ".part")
@@ -105,6 +107,18 @@ internal object NaturalVoice {
     if (!part.renameTo(target)) return null
     Log.i(TAG, "made ${speech.samples.size * 1000L / speech.sampleRate} ms of speech in ${System.currentTimeMillis() - started} ms")
     return target
+  }
+
+  /** Whether the clip begun at [since] was cut short only because someone closed the app. Before Android 11 there is no telling, so no. */
+  private fun wasClosed(manager: ActivityManager, since: Long): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+    val exit = manager.getHistoricalProcessExitReasons(null, 0, 0).lastOrNull { it.timestamp >= since } ?: return false
+    return when (exit.reason) {
+      ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_LOW_MEMORY -> false
+      ApplicationExitInfo.REASON_SIGNALED -> ActivityManager.isLowMemoryKillReportSupported()
+      // Android 17 also closes apps that use too much memory, and has two ways of saying so.
+      else -> exit.reason != 17 && exit.description?.contains("MemoryLimiter") != true
+    }
   }
 
   private fun load(context: Context): OfflineTts {

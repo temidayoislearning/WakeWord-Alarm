@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.Looper
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
@@ -166,25 +167,29 @@ class WakeWordAlarmAudioService : Service() {
     }
   }
 
-  private fun playRecording(uri: String): Boolean {
+  private fun playRecording(uri: String) = loop(Uri.parse(uri), AudioAttributes.CONTENT_TYPE_SPEECH) { playFallback() }
+
+  /**
+   * Plays a sound over and over on the alarm channel. Returns false if it can't be played.
+   * [orElse] takes over if it starts but dies part-way, so the alarm is never silent.
+   */
+  private fun loop(uri: Uri, content: Int, orElse: () -> Unit): Boolean {
+    val sound = MediaPlayer()
     return try {
-      player = MediaPlayer().apply {
-        setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-        setDataSource(this@WakeWordAlarmAudioService, Uri.parse(uri))
-        isLooping = true
-        setOnErrorListener { _, _, _ ->
-          // Playback died part-way. The tone takes over, so the alarm is never silent.
-          handler.post { player?.release(); player = null; playFallback() }
-          true
-        }
-        prepare()
-        rampVolume().let { setVolume(it, it) }
-        start()
+      sound.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(content).build())
+      sound.setDataSource(this, uri)
+      sound.isLooping = true
+      sound.prepare()
+      sound.setOnErrorListener { _, _, _ ->
+        handler.post { if (player === sound) { sound.release(); player = null; if (active) orElse() } }
+        true
       }
+      rampVolume().let { sound.setVolume(it, it) }
+      sound.start()
+      player = sound
       true
     } catch (_: Exception) {
-      player?.release()
-      player = null
+      sound.release()
       false
     }
   }
@@ -274,16 +279,9 @@ class WakeWordAlarmAudioService : Service() {
     if (!active || player != null) return
     handler.removeCallbacksAndMessages(null)
     tts?.stop()
-    try {
-      player = MediaPlayer().apply {
-        setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-        setDataSource(this@WakeWordAlarmAudioService, android.provider.Settings.System.DEFAULT_ALARM_ALERT_URI)
-        isLooping = true
-        prepare()
-        rampVolume().let { setVolume(it, it) }
-        start()
-      }
-    } catch (_: Exception) {}
+    // The phone's alarm tone may be set to "None", or be a file WakeWord can't read. Its own tone is always there.
+    val ownTone = { loop(Uri.parse("android.resource://$packageName/${R.raw.wakeword_tone}"), AudioAttributes.CONTENT_TYPE_SONIFICATION) {} }
+    if (!loop(Settings.System.DEFAULT_ALARM_ALERT_URI, AudioAttributes.CONTENT_TYPE_SONIFICATION) { ownTone() }) ownTone()
   }
 
   // Keep the CPU awake so speech and playback continue on a locked phone.

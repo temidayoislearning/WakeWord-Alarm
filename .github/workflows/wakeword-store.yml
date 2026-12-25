@@ -1,0 +1,119 @@
+name: Google Play release
+
+# Builds the file Google Play takes (an app bundle) and tests it the way Play delivers it to phones.
+# To start it, add the label "play-store" to a pull request. To run it again, remove the label and
+# add it back. Once this file is on main, "Run workflow" on the Actions page works too.
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BUNDLETOOL: https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+  BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+
+jobs:
+  images:
+    name: Newest emulator images
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'play-store'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: '"$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager --list 2>/dev/null | grep -oE "system-images;android-(3[5-9]|4)[^ ]*x86_64" | sort -u'
+
+  bundle:
+    name: Build the Play Store bundle
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'play-store'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: pnpm install --frozen-lockfile
+      - name: Generate Android app
+        run: pnpm exec expo prebuild --clean --platform android --no-install
+        working-directory: artifacts/wakeword
+      # Play wants a higher number with every upload. Test builds are 100 and up, store builds 1000 and up.
+      - name: Give each build a higher version code
+        run: sed -i "s/versionCode 1$/versionCode $((1000 + ${{ github.run_number }}))/" android/app/build.gradle && grep -n "versionCode\|versionName" android/app/build.gradle
+        working-directory: artifacts/wakeword
+      - name: Build the bundle
+        run: ./gradlew bundleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64 --no-daemon --max-workers=2
+        working-directory: artifacts/wakeword/android
+      - name: Check it as Google Play does
+        run: |
+          mkdir store && cp artifacts/wakeword/android/app/build/outputs/bundle/release/app-release.aab store/unsigned.aab
+          cp artifacts/wakeword/android/app/debug.keystore store/test-only.keystore
+          cd store
+          curl -sfL --retry 3 -o bundletool.jar "$BUNDLETOOL" && echo "$BUNDLETOOL_SHA256  bundletool.jar" | sha256sum -c
+          # Google refuses a file signed with the test key, so that signature goes. scripts/sign_bundle.sh adds the real one.
+          zip -q -d unsigned.aab 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/MANIFEST.MF'
+          java -jar bundletool.jar validate --bundle=unsigned.aab > /dev/null && echo "The bundle is valid"
+          java -jar bundletool.jar build-apks --bundle=unsigned.aab --output=test.apks --ks=test-only.keystore --ks-pass=pass:android --ks-key-alias=androiddebugkey --key-pass=pass:android
+          java -jar bundletool.jar get-size total --apks=test.apks --dimensions=ABI | tee sizes.csv
+          biggest=$(tail -n +2 sizes.csv | awk -F, '{print $NF}' | sort -n | tail -1)
+          echo "Largest download: $((biggest / 1000000)) MB. Google Play's limit is 200 MB." | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$biggest" -lt 200000000 ]
+          ls -la
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WakeWord-store-bundle
+          path: store/unsigned.aab
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WakeWord-store-test
+          path: |
+            store/test.apks
+            store/bundletool.jar
+          retention-days: 2
+
+  test:
+    name: Store version (${{ matrix.scenario }}, API ${{ matrix.api }})
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { scenario: opens, api: 35, image: default }
+          - { scenario: natural-voice, api: 35, image: default }
+          - { scenario: snooze-one-time, api: 36, image: google_apis }
+          - { scenario: one-time, api: 28, image: default }
+    env:
+      RING_PHOTOS_IN_LOG: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: WakeWord-store-test
+          path: store
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install it as Google Play would, then ring a real alarm
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.image }}
+          arch: x86_64
+          disable-animations: true
+          script: |
+            java -jar store/bundletool.jar install-apks --apks=store/test.apks --adb="$(which adb)"
+            python3 artifacts/wakeword/scripts/ring_check.py ${{ matrix.scenario }}

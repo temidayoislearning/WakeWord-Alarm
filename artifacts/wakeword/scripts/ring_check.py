@@ -135,7 +135,7 @@ def ringing():
 
 def armed():
     """The times at which Android itself is due to wake WakeWord, whatever the app's list says."""
-    due = re.findall(r'Alarm\{\w+ type \d+ origWhen (\d+) [^}]*' + re.escape(PACKAGE), shell('dumpsys alarm'))
+    due = re.findall(r'Alarm\{\w+ type \d+ (?:origWhen|when) (\d+) [^}]*' + re.escape(PACKAGE), shell('dumpsys alarm'))
     return sorted({datetime.fromtimestamp(int(when) // 1000, timezone.utc).replace(tzinfo=None) for when in due})
 
 
@@ -146,6 +146,12 @@ def playing(content, player=''):
     """
     return any('USAGE_ALARM' in line and 'state:started' in line and f'CONTENT_TYPE_{content}' in line and player in line
                for line in shell('dumpsys audio').splitlines() if 'AudioPlaybackConfiguration' in line)
+
+
+def muted_by_android():
+    """Android 17 silences sound from apps it thinks have no business making any, and only says so here."""
+    said = shell('dumpsys audio') + adb('logcat', '-d')
+    return sorted({line.strip()[-200:] for line in said.splitlines() if 'AudioHardening' in line and ('level' in line or 'muted' in line.lower())})
 
 
 def clips():
@@ -165,7 +171,7 @@ def wait_for_clip():
 
 
 def top_activity():
-    found = re.search(r'topResumedActivity=(.*)', shell('dumpsys activity activities'))
+    found = re.search(r'(?:topResumedActivity=|mResumedActivity: |ResumedActivity: )(.*)', shell('dumpsys activity activities'))
     return found.group(1) if found else ''
 
 
@@ -218,7 +224,9 @@ def resize(width, height, font_scale=1.0):
     shell('wm density 160')  # one pixel per dp keeps the arithmetic simple
     shell(f'settings put system font_scale {font_scale}')
     time.sleep(2)
-    bars = re.findall(r'type=(?:ITYPE_NAVIGATION_BAR|navigationBars) frame=\[\d+,(\d+)\]\[\d+,\d+\] visible=true', shell('dumpsys window'))
+    windows = shell('dumpsys window')
+    bars = re.findall(r'type=(?:ITYPE_NAVIGATION_BAR|navigationBars) frame=\[\d+,(\d+)\]\[\d+,\d+\] visible=true', windows)
+    bars += re.findall(r'NavigationBar\w*\}:.*?[ (]m?[fF]rame=\[\d+,(\d+)\]\[\d+,\d+\]', windows, re.S)[:1] if not bars else []
     BOTTOM = min([height] + [int(top) for top in bars if height * .7 < int(top)])
     print(f'screen {width}x{height}, usable down to {BOTTOM}')
 
@@ -695,6 +703,51 @@ def natural_voice_missing():
         hold_to_stop(spot)
 
 
+def no_alarm_tone():
+    """The last resort: no clip, no speech engine, and the phone's own alarm tone is set to "None"."""
+    make_alarm()
+    wait_for_clip()
+    leave_app(kill=True)
+    shell(f'rm -rf /data/data/{PACKAGE}/files/natural-voice')
+    shell('settings delete system alarm_alert')
+    shell('settings delete system alarm_alert_cache')
+    print('the phone\'s alarm tone is now:', shell('settings get system alarm_alert').strip())
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report("WakeWord's own tone is sounding", wait_for(lambda: playing('SONIFICATION', 'MediaPlayer'), 15))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    if spot:
+        hold_to_stop(spot)
+
+
+def natural_voice_crash():
+    """Making speech takes the whole app down. WakeWord must not try again, must stay open, and must still ring."""
+    folder = f'/data/data/{PACKAGE}/files/natural-voice'
+    shell('settings put global hide_error_dialogs 1')
+    make_alarm(phrase='Good morning, it is time to get up, the coffee is ready and your first class starts at nine')
+    wait_for_clip()
+    leave_app(kill=True)
+    shell(f'rm -f {folder}/*')
+    open_app()
+    started = wait_for(lambda: 'unfinished' in shell(f'ls {folder}'), 40, every=0.1)
+    shell(f'kill -SEGV $(pidof {PACKAGE})')
+    crashed = started and wait_for(lambda: not shell(f'pidof {PACKAGE}').strip(), 15)
+    if not report('the app crashed while making the clip', crashed and not clips()):
+        return
+    time.sleep(3)
+    open_app()
+    report('opened again, it stays open', wait_for(lambda: PACKAGE in top_activity(), 20) and not wait_for(lambda: not shell(f'pidof {PACKAGE}').strip(), 25))
+    report('it did not try again', not clips())
+    report('the alarm is still set', MONDAY.replace(hour=7) in armed())
+    leave_app(kill=True)
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    report('the alarm tone is sounding', wait_for(lambda: playing('SONIFICATION'), 15))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    if spot:
+        hold_to_stop(spot)
+
+
 def natural_voice_weather():
     """Needs a speech engine and internet: the phone's voice reads the weather between the natural voice's words."""
     start_app(MONDAY.replace(hour=6, minute=30))
@@ -779,6 +832,7 @@ def force_stopped():
 
 SCENARIOS = {
     'natural-voice': natural_voice, 'natural-voice-missing': natural_voice_missing, 'natural-voice-weather': natural_voice_weather,
+    'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone,
     'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
@@ -789,7 +843,7 @@ if __name__ == '__main__':
     if len(sys.argv) != 2 or sys.argv[1] not in SCENARIOS:
         sys.exit(f"Usage: ring_check.py <{'|'.join(SCENARIOS)}>")
     scenario = SCENARIOS[sys.argv[1]]
-    print(f'=== {sys.argv[1]}: {scenario.__doc__}')
+    print(f"=== {sys.argv[1]}: {scenario.__doc__}\nAndroid {shell('getprop ro.build.version.release').strip()}, API {shell('getprop ro.build.version.sdk').strip()}, {shell('getprop ro.product.cpu.abilist').strip()}")
     prepare()
     try:
         scenario()
@@ -797,6 +851,9 @@ if __name__ == '__main__':
         report(f'scenario ran to the end ({error})', False)
         diagnose()
         photo('error')
+    if int(shell('getprop ro.build.version.sdk').strip() or 0) >= 37:
+        muted = muted_by_android()
+        report('Android muted nothing', not muted, '; '.join(muted[:3]))
     failed = [name for name, ok in results if not ok]
     print(f"=== {sys.argv[1]}: {len(results) - len(failed)} passed, {len(failed)} failed{': ' + '; '.join(failed) if failed else ''}")
     sys.exit(1 if failed else 0)

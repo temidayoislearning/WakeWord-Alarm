@@ -89,7 +89,7 @@ jobs:
           retention-days: 2
 
   rings:
-    name: Alarm rings and stops (${{ matrix.scenario }}, API ${{ matrix.api }})
+    name: Alarm rings and stops (${{ matrix.scenario }}, API ${{ matrix.api }}${{ matrix.file && ', phone file' || '' }})
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -113,6 +113,8 @@ jobs:
           - early-ring
           - natural-voice
           - natural-voice-missing
+          - natural-voice-crash
+          - no-alarm-tone
           - small-phone
           - reboot
         include:
@@ -126,13 +128,31 @@ jobs:
           - scenario: natural-voice-weather
             api: 34
             image: google_apis
+          # The very file people install: this image can run a phone's processor code, slowly.
+          - scenario: natural-voice
+            api: 34
+            image: google_apis
+            file: WakeWord-Android-preview
+          # Older and newer Android versions: 8, 10, 12 and 16.
+          - scenario: one-time
+            api: 26
+          - scenario: one-time
+            api: 29
+          - scenario: one-time
+            api: 31
+          - scenario: one-time
+            api: 36
+            image: google_apis
+          - scenario: voice
+            api: 36
+            image: google_apis
     env:
       RING_PHOTOS_IN_LOG: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: WakeWord-emulator-only
+          name: ${{ matrix.file || 'WakeWord-emulator-only' }}
           path: preview
       - name: Enable emulator acceleration
         run: |
