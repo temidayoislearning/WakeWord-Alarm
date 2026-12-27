@@ -48,6 +48,8 @@ import { cancelWakeAlarmNative, cancelWakeAlarmNotifications, scheduleWakeAlarm 
 import { acknowledgeDismissedOneTimeAlarms, cancelNativeAlarm, getDismissedOneTimeAlarms, getRingingAlarm, openNativeAlarmSettings, restoreNativeAlarms, setNavigationBar, setRingOverLockScreen, snoozeNativeAlarm, startNativeAlarmAudio, stopNativeRinging, syncNativeAlarmAudioSettings, type RingingAlarm } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 const STORAGE_KEY = 'wakeword.alarms.v1';
+/** When each alarm last began to ring. */
+const RANG_KEY = 'wakeword.rang.v1';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -259,6 +261,8 @@ export default function WakeWordHome() {
       if (Platform.OS === 'android') {
         await Promise.all(reconciled.flatMap((alarm) => schedulingParts(alarm)).map((part) => syncNativeAlarmAudioSettings(part).catch(() => undefined)));
       }
+      const rang = await AsyncStorage.getItem(RANG_KEY).then((saved) => JSON.parse(saved ?? '{}') as Record<string, number>).catch(() => ({}));
+      ringStartedRef.current = { ...rang, ...ringStartedRef.current };
       setAlarms(reconciled);
       setLoaded(true);
     } catch {
@@ -281,6 +285,8 @@ export default function WakeWordHome() {
     if (!alarm.enabled || ringingRef.current?.id === alarm.id || startingAlarmRef.current === alarm.id) return;
     startingAlarmRef.current = alarm.id;
     ringStartedRef.current[alarm.id] = Date.now();
+    // Kept for the next run of the app too: closed and opened again within the minute, it must not ring twice.
+    void AsyncStorage.setItem(RANG_KEY, JSON.stringify(ringStartedRef.current)).catch(() => undefined);
     if (alarm.id === NAP_ID) napRungRef.current = true;
     void (async () => {
       const nativeStarted = Platform.OS === 'android'

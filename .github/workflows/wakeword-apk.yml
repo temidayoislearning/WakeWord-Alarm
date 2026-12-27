@@ -109,6 +109,7 @@ jobs:
           - snooze-one-time
           - opened-late
           - reopened-later
+          - reopened-at-once
           - nap
           - nap-closed
           - gradual-wake
@@ -139,8 +140,6 @@ jobs:
             image: google_apis
           - scenario: language
             api: 30
-          - scenario: translations-time
-            api: 34
           # The very file people install: this image can run a phone's processor code, slowly.
           - scenario: phone-file
             api: 34

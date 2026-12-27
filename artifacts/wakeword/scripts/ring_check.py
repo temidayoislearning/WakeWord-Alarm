@@ -610,6 +610,24 @@ def reopened_later():
     report('reopening it at 2 PM does not ring', quiet_for(20), f'phone clock {device_time():%H:%M:%S}')
 
 
+def reopened_at_once():
+    """Stopped, closed and opened again, all within the minute it was set for: it must not ring twice."""
+    make_alarm()
+    leave_app(kill=True)
+    screen_off(pin=False)
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('ring screen shows with the screen off')
+    if not spot:
+        return
+    hold_to_stop(spot)
+    shell('wm dismiss-keyguard')
+    leave_app(kill=True)
+    set_clock(MONDAY.replace(hour=7, second=25))
+    open_app()
+    report('the app is open again', wait_for(lambda: PACKAGE in top_activity(), 20))
+    report('and does not ring again', quiet_for(25) and not stop_button(), f'phone clock {device_time():%H:%M:%S}')
+
+
 def nap():
     """Nap, snoozed once, with the app open in the background."""
     start_app(MONDAY.replace(hour=13))
@@ -1052,7 +1070,7 @@ SCENARIOS = {
     'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone, 'phone-file': phone_file,
     'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'language': language, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'one-time-no-pin': one_time_no_pin, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
-    'opened-late': opened_late, 'reopened-later': reopened_later, 'nap': nap, 'nap-closed': nap_closed,
+    'opened-late': opened_late, 'reopened-later': reopened_later, 'reopened-at-once': reopened_at_once, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,
     'translations-spanish-1': lambda: translations(['es'], ['Wake up! You will be late for school', 'You will be late for work', 'Drink some water', 'Call mom at 9', 'You have a meeting at 10', 'Do not be late', 'It is Monday. You can do this!']),
     'translations-spanish-2': lambda: translations(['es'], ['Go to work', 'Time for the gym', 'Gym time!', 'Good morning my love, breakfast is ready', 'Feed the dog and take out the trash', 'Today is a beautiful day', 'Do not forget your exam']),
