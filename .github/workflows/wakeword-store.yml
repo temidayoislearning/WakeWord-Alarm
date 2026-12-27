@@ -40,7 +40,10 @@ jobs:
         working-directory: artifacts/wakeword
       # Play wants a higher number with every upload. Test builds are 100 and up, store builds 1000 and up.
       - name: Give each build a higher version code
-        run: sed -i "s/versionCode 1$/versionCode $((1000 + ${{ github.run_number }}))/" android/app/build.gradle && grep -n "versionCode\|versionName" android/app/build.gradle
+        run: |
+          BUILD=$((1000 + ${{ github.run_number }}))
+          sed -i "s/versionCode 1$/versionCode $BUILD/" android/app/build.gradle && grep -n "versionCode\|versionName" android/app/build.gradle
+          echo "EXPO_PUBLIC_BUILD=$BUILD" >> "$GITHUB_ENV" # shown in the app's settings
         working-directory: artifacts/wakeword
       - name: Build the bundle
         run: ./gradlew bundleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64 --no-daemon --max-workers=2

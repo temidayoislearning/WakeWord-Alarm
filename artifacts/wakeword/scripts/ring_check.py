@@ -470,6 +470,11 @@ def opens():
     due = [f'{when:%I:%M %p}'.lstrip('0') for when in armed()]
     report('the wheel changed the time, and Android has the time shown', shown != '7:00 AM' and set(due) == {shown}, f'{shown} on the card, {sorted(set(due))} in Android')
     photo('home')
+    tap(find(screen(), id='settings-button'))
+    build = re.search(r'versionCode=(\d+)', shell(f'dumpsys package {PACKAGE}')).group(1)
+    seen = [node.get('text') for node in screen() if (node.get('text') or '').startswith('Version')]
+    report('the settings show which version this is', any(f'({build})' in text for text in seen), f'{seen}, build {build}')
+    tap(find(screen(), id='settings-button'))
     shell('cmd uimode night yes')
     time.sleep(3)
     photo('home-dark')
@@ -1051,6 +1056,7 @@ SCENARIOS = {
     'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,
     'translations-spanish-1': lambda: translations(['es'], ['Wake up! You will be late for school', 'You will be late for work', 'Drink some water', 'Call mom at 9', 'You have a meeting at 10', 'Do not be late', 'It is Monday. You can do this!']),
     'translations-spanish-2': lambda: translations(['es'], ['Go to work', 'Time for the gym', 'Gym time!', 'Good morning my love, breakfast is ready', 'Feed the dog and take out the trash', 'Today is a beautiful day', 'Do not forget your exam']),
+    'translations-time': lambda: translations(['es', 'fr', 'de', 'ja', 'ar', 'ru'], ['Time for the gym', 'Time for school', 'Time for breakfast']),
     'translations-more': lambda: translations(['fr', 'de', 'ru', 'pt'], ['You promised. Gym time!', 'Drink some water', 'Do not forget your exam. You can do this!']),
 }
 

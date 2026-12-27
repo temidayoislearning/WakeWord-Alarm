@@ -35,7 +35,7 @@ export function SettingsPanel() {
       <View style={styles.links}>
         <TextButton label="Privacy policy" onPress={() => void Linking.openURL(PRIVACY_URL).catch(() => undefined)} testID="privacy-policy" />
         {SUPPORT_EMAIL ? (
-          <TextButton label="Get help" onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=WakeWord%20${APP_VERSION}`).catch(() => undefined)} testID="get-help" />
+          <TextButton label="Get help" onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`WakeWord ${APP_VERSION}`)}`).catch(() => undefined)} testID="get-help" />
         ) : null}
         <Help>Version {APP_VERSION}</Help>
       </View>

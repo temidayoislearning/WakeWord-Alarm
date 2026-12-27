@@ -73,7 +73,7 @@ export const byGoogle = (draft: AlarmDraft) => draft.original !== undefined && !
  */
 export function wholeSentences(words: string) {
   return words
-    .replace(/(^|[.!?,;:]\s*)time (to|for)\b/gi, '$1It is time $2')
+    .replace(/(^|[.!?,;:]\s*)time to\b/gi, '$1It is time to') // not "time for": "It is time for the gym" made broken Spanish
     .replace(/(^|[.!?;:]\s*)(?:please )?(?:rise and shine|(wake|get) up)(?=\s*(?:now\b|[.!?,;:]|$))/gi, (_, before: string, verb?: string) => `${before}It is time to ${verb?.toLowerCase() ?? 'wake'} up`);
 }
 

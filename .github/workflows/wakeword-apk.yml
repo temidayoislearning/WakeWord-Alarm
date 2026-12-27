@@ -36,7 +36,10 @@ jobs:
         run: pnpm exec expo prebuild --clean --platform android --no-install
         working-directory: artifacts/wakeword
       - name: Give each build a higher version code so it can update an installed copy
-        run: sed -i "s/versionCode 1$/versionCode $((100 + ${{ github.run_number }}))/" android/app/build.gradle && grep -n versionCode android/app/build.gradle
+        run: |
+          BUILD=$((100 + ${{ github.run_number }}))
+          sed -i "s/versionCode 1$/versionCode $BUILD/" android/app/build.gradle && grep -n versionCode android/app/build.gradle
+          echo "EXPO_PUBLIC_BUILD=$BUILD" >> "$GITHUB_ENV" # shown in the app's settings
         working-directory: artifacts/wakeword
       # The same app twice: for phones, and for the emulators below. In one file, every phone would
       # download the emulator's half as well.
@@ -136,6 +139,8 @@ jobs:
             image: google_apis
           - scenario: language
             api: 30
+          - scenario: translations-time
+            api: 34
           # The very file people install: this image can run a phone's processor code, slowly.
           - scenario: phone-file
             api: 34
