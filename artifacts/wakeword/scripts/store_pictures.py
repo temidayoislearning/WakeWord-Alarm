@@ -147,7 +147,7 @@ def main():
         take('glow', '0656')
     app.ring_at(MONDAY.replace(hour=7))
     if app.expect_ring_screen('the ring screen is up'):
-        time.sleep(2)
+        time.sleep(9)  # after the glow, Android shows the alarm's notification on top of it for a while
         take('ring', '0700')
         app.hold_to_stop(app.stop_button())
 
