@@ -43,7 +43,7 @@ export function ConfirmSheet({ title, detail, confirm, cancel, danger, onConfirm
 const styles = StyleSheet.create({
   // Above the editor (7), below the night clock (9) and the ring screen (10).
   fill: { ...StyleSheet.absoluteFill, zIndex: 8, justifyContent: 'flex-end' },
-  shade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(12, 8, 24, 0.55)' },
+  shade: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8, 14, 18, 0.55)' },
   sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 22, paddingTop: 24, width: '100%', maxWidth: 560, alignSelf: 'center' },
   title: { fontFamily: 'Inter_700Bold', fontSize: 20 },
   detail: { fontFamily: 'Inter_400Regular', fontSize: 15, lineHeight: 21, marginTop: 6 },
