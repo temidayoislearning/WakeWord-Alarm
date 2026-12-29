@@ -50,7 +50,7 @@ export async function ensureAlarmNotificationsAllowed() {
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 350, 180, 350],
       sound: 'default',
-      lightColor: '#6C3FCB',
+      lightColor: '#1B8AAD',
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
       bypassDnd: false,
     });

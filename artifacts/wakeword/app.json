@@ -61,14 +61,14 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#18132D"
+          "backgroundColor": "#0B1820"
         }
       ],
       [
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",
-          "color": "#6C3FCB",
+          "color": "#0E6A87",
           "defaultChannel": "wakeword-alarms"
         }
       ],

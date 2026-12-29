@@ -31,7 +31,7 @@ WIDTH, HEIGHT = 412, 892  # a typical phone, in dp; resize() changes it
 BOTTOM = HEIGHT  # where the navigation bar starts, or the screen ends; resize() measures it
 QUICK = 7  # seconds from the first sound to the ring screen; Android can hold a service's notification back for 10
 rang_at = 0.0
-STOP_COLOUR = (200, 180, 255)  # the default theme's accent, which only the ring screen draws this wide
+STOP_COLOUR = (127, 210, 234)  # the default theme's accent, which only the ring screen draws this wide
 results = []
 
 

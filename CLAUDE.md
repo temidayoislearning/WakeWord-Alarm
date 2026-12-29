@@ -44,6 +44,7 @@ The first layout put every feature on one page: 76 things to tap for a single al
 - Home shows alarms and one button to add another. Nothing else goes there.
 - A new feature gets one line: in `MoreOptions` if it belongs to an alarm, in `SleepTab` if it belongs to the evening. Its controls and help text appear when that line is tapped.
 - A new alarm must be ready to save as it opens. Every setting has a working default. It rings once unless the user picks days: weekdays confused people who tried the app at a weekend.
+- Ocean, a soft blue, is what a new user sees: the user asked for something calmer than the original purple, which is still there as Lavender. The default is `DEFAULT_THEME` in `constants/colors.ts`. The startup screen and notification colour in `app.json`, and `STOP_COLOUR` in `ring_check.py`, which finds Stop by its colour, must match it.
 - Never use a `Modal` or an `Alert`: left open overnight, either would cover the ring screen and hide Stop. Ask with `ConfirmSheet`, and say what went wrong with `Problem`, where it happened.
 - `SleepTab` is hidden behind the other tabs, never unmounted, because its wind-down sound must play on.
 

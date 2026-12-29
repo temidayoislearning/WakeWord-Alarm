@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useColorScheme } from 'react-native';
-import colors, { Appearance, THEMES, ThemeId } from '@/constants/colors';
+import colors, { Appearance, DEFAULT_THEME, THEMES, ThemeId } from '@/constants/colors';
 
 const STORAGE_KEY = 'wakeword.theme.v1';
 
@@ -13,7 +13,7 @@ type ThemeSettings = {
 };
 
 const ThemeContext = createContext<ThemeSettings>({
-  themeId: 'lavender',
+  themeId: DEFAULT_THEME,
   appearance: 'auto',
   setThemeId: () => undefined,
   setAppearance: () => undefined,
@@ -21,7 +21,7 @@ const ThemeContext = createContext<ThemeSettings>({
 
 /** Remembers the chosen colour theme and light/dark preference on this device. */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [themeId, setThemeIdState] = useState<ThemeId>('lavender');
+  const [themeId, setThemeIdState] = useState<ThemeId>(DEFAULT_THEME);
   const [appearance, setAppearanceState] = useState<Appearance>('auto');
 
   useEffect(() => {
@@ -61,7 +61,7 @@ export function useColors() {
   const scheme = useColorScheme();
   const { themeId, appearance } = useContext(ThemeContext);
   const dark = appearance === 'dark' || (appearance === 'auto' && scheme === 'dark');
-  const theme = THEMES[themeId] ?? THEMES.lavender;
+  const theme = THEMES[themeId] ?? THEMES[DEFAULT_THEME];
   const palette = dark ? theme.dark : theme.light;
   // The ring screen is always dark, so it uses the theme's bright (dark-mode) accent in every mode.
   return {

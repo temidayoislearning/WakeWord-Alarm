@@ -100,7 +100,7 @@ Since then the words are translated too.
 | T2 | Time wheel | New alarm: spin the hours and minutes, tap a number beside the chosen one, switch AM/PM. It moves smoothly, stops exactly on a number, and the saved alarm shows that time | ⬜ | |
 | T3 | Tap to edit | Tap an alarm: it opens with its details filled in. Change something and press Back: it asks before leaving | ⬜ | |
 | T4 | Words | Another idea changes the words, Listen says them. Type your own: the keyboard doesn't cover the box | ⬜ | |
-| T5 | Each theme | Gear: try Lavender, Sunrise, Ocean, Forest. Is all text easy to read? | ⬜ | |
+| T5 | Each theme | Gear: try Ocean (the starting one), Lavender, Sunrise, Forest. Is all text easy to read? | ⬜ | |
 | T6 | Light / Dark / Auto | Try each; Auto follows the phone's dark mode setting | ⬜ | |
 | T7 | Status bar readable | Clock and battery icons at the top visible in light and dark | ⬜ | |
 | T8 | Theme remembered | Pick a theme, close the app fully, reopen | ⬜ | |

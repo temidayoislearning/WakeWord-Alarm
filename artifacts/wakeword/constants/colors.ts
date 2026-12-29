@@ -79,7 +79,9 @@ const colors = {
 export default colors;
 
 export type Palette = typeof colors.light;
-export type ThemeId = 'lavender' | 'sunrise' | 'ocean' | 'forest';
+export type ThemeId = 'ocean' | 'lavender' | 'sunrise' | 'forest';
+/** Until someone picks another. app.json (startup screen, notifications) and scripts/ring_check.py (finds Stop by its colour) use its colours too. */
+export const DEFAULT_THEME: ThemeId = 'ocean';
 export type Appearance = 'auto' | 'light' | 'dark';
 
 function tone(base: Palette, t: {
@@ -103,10 +105,25 @@ function tone(base: Palette, t: {
 }
 
 /**
- * Colour themes. Lavender is the original WakeWord purple and stays the default.
+ * Colour themes, in the order the settings show them. Ocean is what a new user sees; Lavender is the original WakeWord purple.
  * Every text/background pair was checked for WCAG AA contrast (4.5:1) in light and dark.
  */
 export const THEMES: Record<ThemeId, { label: string; swatch: string; light: Palette; dark: Palette }> = {
+  ocean: {
+    label: 'Ocean', swatch: '#1B8AAD',
+    light: tone(colors.light, {
+      primary: '#0E6A87', primaryForeground: '#FFFFFF', background: '#F4F9FB', card: '#FFFFFF', foreground: '#122630',
+      mutedForeground: '#5F6F77', secondary: '#E7F2F6', secondaryForeground: '#1E3640', accent: '#DDF1F7', accentForeground: '#0A4E64',
+      border: '#D4E6EC', clockFace: '#0E2A3A', clockMuted: '#B6D9E6', clockIconBg: '#1F4459',
+      ringBackground: '#08202C', ringSurface: '#183747', ringOutline: '#2F5468',
+    }),
+    dark: tone(colors.dark, {
+      primary: '#7FD2EA', primaryForeground: '#062430', background: '#0B1820', card: '#13252F', foreground: '#EEF9FC',
+      mutedForeground: '#AFC4CC', secondary: '#1A3340', secondaryForeground: '#E2F5FB', accent: '#1D3F4F', accentForeground: '#CFF1FA',
+      border: '#2B4A59', clockFace: '#0E2A3A', clockMuted: '#B6D9E6', clockIconBg: '#1F4459',
+      ringBackground: '#0B1820', ringSurface: '#183747', ringOutline: '#2F5468',
+    }),
+  },
   lavender: { label: 'Lavender', swatch: '#6C3FCB', light: colors.light, dark: colors.dark },
   sunrise: {
     label: 'Sunrise', swatch: '#E0703A',
@@ -121,21 +138,6 @@ export const THEMES: Record<ThemeId, { label: string; swatch: string; light: Pal
       mutedForeground: '#CDB9B0', secondary: '#382529', secondaryForeground: '#FCE9DF', accent: '#4A2B27', accentForeground: '#FFD8C4',
       border: '#55393A', clockFace: '#3A1E24', clockMuted: '#F1C7B6', clockIconBg: '#5A3340',
       ringBackground: '#1B1113', ringSurface: '#3F2630', ringOutline: '#6A4552',
-    }),
-  },
-  ocean: {
-    label: 'Ocean', swatch: '#1B8AAD',
-    light: tone(colors.light, {
-      primary: '#0E6A87', primaryForeground: '#FFFFFF', background: '#F4F9FB', card: '#FFFFFF', foreground: '#122630',
-      mutedForeground: '#5F6F77', secondary: '#E7F2F6', secondaryForeground: '#1E3640', accent: '#DDF1F7', accentForeground: '#0A4E64',
-      border: '#D4E6EC', clockFace: '#0E2A3A', clockMuted: '#B6D9E6', clockIconBg: '#1F4459',
-      ringBackground: '#08202C', ringSurface: '#183747', ringOutline: '#2F5468',
-    }),
-    dark: tone(colors.dark, {
-      primary: '#7FD2EA', primaryForeground: '#062430', background: '#0B1820', card: '#13252F', foreground: '#EEF9FC',
-      mutedForeground: '#AFC4CC', secondary: '#1A3340', secondaryForeground: '#E2F5FB', accent: '#1D3F4F', accentForeground: '#CFF1FA',
-      border: '#2B4A59', clockFace: '#0E2A3A', clockMuted: '#B6D9E6', clockIconBg: '#1F4459',
-      ringBackground: '#0B1820', ringSurface: '#183747', ringOutline: '#2F5468',
     }),
   },
   forest: {
