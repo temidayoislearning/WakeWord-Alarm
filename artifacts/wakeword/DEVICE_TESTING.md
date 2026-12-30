@@ -132,6 +132,7 @@ Since then the words are translated too.
 | T35 | Wind-down keeps playing when locked | Play Rain with a 15 min timer, look at the other tabs, lock the phone and wait 10 min: still playing (Android shows a media notification) | ⬜ | |
 | T36 | Wind-down fades and stops on time | At the end of the timer it fades out over about a minute and stops, without the app open | ⬜ | |
 | T37 | Alarm wins over wind-down | Start sounds, then let a nap or alarm ring: the sound stops and the alarm is heard; after Stop the sound doesn't resume | ⬜ | |
+| T50 | The sounds are clearly different | On the phone's own speaker, play Rain, Ocean waves and Brown noise one after another | ⬜ | Until build 183, waves and brown noise sounded the same on the user's phone (29 Dec). All three were remade |
 | T38 | A real morning is recorded | Let an alarm ring, snooze once, then Stop: the Mornings tab shows that morning with 1 snooze and the right 'Up at' time | ⬜ | |
 | T39 | Time in bed appears | Open the night clock (or start wind-down) at bedtime, then stop the alarm next morning: 'In bed' shows a plausible duration | ⬜ | |
 | T40 | Test rings and naps aren't counted | Use Test on an alarm and take a nap: neither appears in Recent mornings | ⬜ | |

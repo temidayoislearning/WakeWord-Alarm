@@ -143,7 +143,7 @@ class SunriseGlowActivity : Activity() {
   private fun startSoundIfWanted() {
     if (!withSound || surf != null) return
     val soundMs = minOf(durationMs / 2, MAX_SOUND_MS)
-    surf = SoftSurf(alarmAt - soundMs, alarmAt).also { it.start() }
+    surf = SoftSurf(applicationContext, alarmAt - soundMs, alarmAt).also { it.start() }
   }
 
   override fun onNewIntent(intent: Intent) {

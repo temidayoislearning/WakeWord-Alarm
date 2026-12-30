@@ -672,6 +672,7 @@ def gradual_wake(pin=True):
     time.sleep(4)
     photo('glow')
     report('soft surf is playing on the alarm channel', playing('SONIFICATION'))
+    report('it is the real ocean waves', 'plays the ocean waves' in adb('logcat', '-d', '-s', 'WakeWordSurf:V'))
     ring_at(MONDAY.replace(hour=7))
     spot = expect_ring_screen('ring screen replaces the glow')
     photo('after-glow')
