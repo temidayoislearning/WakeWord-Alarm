@@ -123,11 +123,16 @@ jobs:
           - natural-voice-crash
           - no-alarm-tone
           - small-phone
+          - wiped
           - reboot
         include:
           # Android 15 restores alarms by itself after a force stop. Older versions don't.
           - scenario: force-stopped
             api: 33
+          # Where Android was first seen to wipe a new alarm, some seconds after it was set.
+          - scenario: wiped
+            api: 34
+            image: google_apis
           # These need a system image that has a speech engine.
           - scenario: voice
             api: 34

@@ -20,6 +20,10 @@ class WakeWordAlarmsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WakeWordAlarms")
 
+    OnActivityEntersBackground {
+      appContext.reactContext?.let { keepAlarmsArmed(it, leavingApp = true) }
+    }
+
     AsyncFunction("scheduleAlarm") { input: Map<String, Any?> ->
       val context = appContext.reactContext ?: throw Exception("App context is unavailable")
       val id = input["id"] as? String ?: throw Exception("Alarm ID is required")
@@ -29,11 +33,41 @@ class WakeWordAlarmsModule : Module() {
       val days = (input["days"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
       val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
       val normalizedDays = days.distinct().filter { it in 0..6 }.sorted()
-      cancelStored(context, id)
-      clearDismissedMarker(context, id)
-      saveAudioSettings(context, id, input)
-      persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
       val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
+      synchronized(alarmsLock) {
+        cancelStored(context, id)
+        clearDismissedMarker(context, id)
+        saveAudioSettings(context, id, input)
+        persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
+        val records = if (normalizedDays.isEmpty()) listOf(-1) else normalizedDays
+        val now = System.currentTimeMillis()
+        if (allowed) for (day in records) {
+          val triggerAt = nextOccurrence(now, hour, minute, day)
+          val requestCode = stableRequestCode(id, day)
+          val fire = Intent(context, WakeWordAlarmReceiver::class.java).apply {
+            action = "${context.packageName}.WAKEWORD_ALARM"
+            data = Uri.parse("wakeword-alarm://$id/$day")
+            putExtra("alarmId", id)
+            putExtra("phrase", phrase)
+            putExtra("hour", hour)
+            putExtra("minute", minute)
+            putExtra("day", day)
+          }
+          val pending = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            fire,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+          )
+          val show = PendingIntent.getActivity(
+            context,
+            requestCode + 1,
+            ringIntent(context, id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+          )
+          armAlarm(manager, id, triggerAt, show, pending)
+        }
+      }
       if (!allowed) {
         return@AsyncFunction mapOf(
           "available" to true,
@@ -43,35 +77,7 @@ class WakeWordAlarmsModule : Module() {
           "reason" to "Allow alarms and reminders in Android Settings to schedule an exact alarm."
         )
       }
-
-      val records = if (normalizedDays.isEmpty()) listOf(-1) else normalizedDays
-      val now = System.currentTimeMillis()
-      for (day in records) {
-        val triggerAt = nextOccurrence(now, hour, minute, day)
-        val requestCode = stableRequestCode(id, day)
-        val fire = Intent(context, WakeWordAlarmReceiver::class.java).apply {
-          action = "${context.packageName}.WAKEWORD_ALARM"
-          data = Uri.parse("wakeword-alarm://$id/$day")
-          putExtra("alarmId", id)
-          putExtra("phrase", phrase)
-          putExtra("hour", hour)
-          putExtra("minute", minute)
-          putExtra("day", day)
-        }
-        val pending = PendingIntent.getBroadcast(
-          context,
-          requestCode,
-          fire,
-          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val show = PendingIntent.getActivity(
-          context,
-          requestCode + 1,
-          ringIntent(context, id),
-          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        armAlarm(manager, id, triggerAt, show, pending)
-      }
+      keepAlarmsArmed(context)
       val fullScreenAllowed = Build.VERSION.SDK_INT < 34 ||
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).canUseFullScreenIntent()
       mapOf(
@@ -247,7 +253,10 @@ class WakeWordAlarmsModule : Module() {
     }
 
     AsyncFunction("restoreAlarms") {
-      appContext.reactContext?.let { restoreAlarms(it, graceMs = 2 * 60_000L) }
+      appContext.reactContext?.let {
+        restoreAlarms(it, graceMs = 2 * 60_000L)
+        keepAlarmsArmed(it)
+      }
     }
 
     AsyncFunction("getRingingAlarm") {
@@ -363,7 +372,7 @@ class WakeWordAlarmsModule : Module() {
     prefs.edit().putString(id, item.toString()).apply()
   }
 
-  private fun cancelStored(context: Context, id: String) {
+  private fun cancelStored(context: Context, id: String): Unit = synchronized(alarmsLock) {
     val prefs = context.getSharedPreferences("wakeword-native-alarms", Context.MODE_PRIVATE)
     // Disabling or deleting an alarm must also cancel any pending snooze.
     val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -374,7 +383,7 @@ class WakeWordAlarmsModule : Module() {
     PendingIntent.getBroadcast(context, stableRequestCode("$id-snooze", -1), snooze,
       PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)?.let(manager::cancel)
     context.getSharedPreferences("wakeword-snoozes", Context.MODE_PRIVATE).edit().remove(id).apply()
-    val raw = prefs.getString(id, null) ?: return
+    val raw = prefs.getString(id, null) ?: return@synchronized
     val item = org.json.JSONObject(raw)
     val days = item.optJSONArray("days")
     val records = if (days == null || days.length() == 0) listOf(-1) else (0 until days.length()).map { days.getInt(it) }

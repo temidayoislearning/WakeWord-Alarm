@@ -30,6 +30,7 @@ MONDAY = datetime(2027, 1, 4)
 WIDTH, HEIGHT = 412, 892  # a typical phone, in dp; resize() changes it
 BOTTOM = HEIGHT  # where the navigation bar starts, or the screen ends; resize() measures it
 QUICK = 7  # seconds from the first sound to the ring screen; Android can hold a service's notification back for 10
+QUICK_ON_16 = 9  # the Android 16 emulator is slow just after it has started: 5 to 8 seconds where the others take 2
 rang_at = 0.0
 STOP_COLOUR = (127, 210, 234)  # the default theme's accent, which only the ring screen draws this wide
 results = []
@@ -306,9 +307,34 @@ def save_alarm(button='set-alarm'):
     if later:
         print('the app warned:', [node.get('text') for node in screen() if node.get('text')][-4:])
         tap(later)
-    if not report('alarm is scheduled with Android', wait_for(armed, 30), ', '.join(f'{due:%a %H:%M}' for due in armed())):
+    since = time.time()
+    # Clearing the app's data before the test also stops it. If Android's alarm service only hears of that now,
+    # it wipes the new alarm (see `wiped`), and the app puts it back within a minute.
+    due = wait_for(armed, 70)
+    if time.time() - since > 4:
+        print(f'Android had the alarm only after {time.time() - since:.0f} seconds')
+        print_stop_messages()
+    if not report('alarm is scheduled with Android', due, ', '.join(f'{time_due:%a %H:%M}' for time_due in due or [])):
         said = shell('dumpsys alarm')  # a very busy emulator can fail to answer in time, and says so at the end
         print('Android said', len(said), 'characters about its alarms, ending:', said[-300:], '\nWakeWord in it:', said.count(PACKAGE), 'times')
+
+
+def print_stop_messages():
+    """When Android sent its message that WakeWord was stopped, and when that arrived."""
+    lines = shell('dumpsys activity broadcasts history').splitlines()
+    for number, line in enumerate(lines):
+        if 'PACKAGE_RESTARTED' in line and PACKAGE in ' '.join(lines[max(0, number - 3):number + 4]):
+            print('  ', ' | '.join(part.strip() for part in lines[number:number + 4])[:400])
+
+
+def wipe_alarms():
+    """What Android tells its own services after stopping an app. On hearing it, the alarm service drops all the app's alarms."""
+    uid = re.search(r'uid:(\d+)', shell(f'pm list packages -U {PACKAGE}')).group(1)
+    for _ in range(2):  # the app may put them back before this can see them gone
+        shell(f'am broadcast -a android.intent.action.PACKAGE_RESTARTED -d package:{PACKAGE} --ei android.intent.extra.UID {uid}')
+        if wait_for(lambda: not armed(), 10, every=0.2):
+            return True
+    return False
 
 
 def start_nap():
@@ -388,7 +414,8 @@ def expect_ring_screen(name, seconds=30):
     waited, rang_at = time.time() - rang_at, 0.0
     report(name, spot, f'phone clock {device_time():%H:%M:%S}')
     if spot and straight_after:
-        report(f'it takes less than {QUICK} seconds', waited < QUICK, f'{waited:.1f} s')
+        limit = QUICK_ON_16 if shell('getprop ro.build.version.sdk').strip() == '36' else QUICK
+        report(f'it takes less than {limit} seconds', waited < limit, f'{waited:.1f} s')
     if not spot:
         photo('no-stop-button')
         diagnose()
@@ -1091,10 +1118,31 @@ def force_stopped():
         hold_to_stop(spot)
 
 
+def wiped():
+    """Android can hear late that an app was stopped, and then wipes the alarms that the reopened app has just set."""
+    make_alarm()
+    report('Android wipes the alarm', wipe_alarms())
+    since = time.time()
+    report('the open app puts it back', wait_for(armed, 70), f'after {time.time() - since:.0f} s')
+    report('Android wipes it again', wipe_alarms())
+    shell('input keyevent 3')
+    since = time.time()
+    report('leaving the app puts it back too', wait_for(armed, 15), f'after {time.time() - since:.0f} s')
+    leave_app(kill=True)
+    before = armed()
+    report('it is still set with the app closed', before == [MONDAY.replace(day=4 + day, hour=7) for day in range(5)], ', '.join(f'{due:%a %H:%M}' for due in before))
+    screen_off()
+    ring_at(MONDAY.replace(hour=7))
+    spot = expect_ring_screen('ring screen shows over the PIN lock')
+    if spot:
+        hold_to_stop(spot)
+    report('next week it rings again', MONDAY.replace(day=11, hour=7) in armed(), ', '.join(f'{due:%a %d %H:%M}' for due in armed()))
+
+
 SCENARIOS = {
     'natural-voice': natural_voice, 'natural-voice-missing': natural_voice_missing, 'natural-voice-weather': natural_voice_weather,
     'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone, 'phone-file': phone_file,
-    'opens': opens, 'sleep-sounds': sleep_sounds, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'language': language, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
+    'opens': opens, 'sleep-sounds': sleep_sounds, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'language': language, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped, 'wiped': wiped,
     'repeating': repeating, 'one-time': one_time, 'one-time-no-pin': one_time_no_pin, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'reopened-at-once': reopened_at_once, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,

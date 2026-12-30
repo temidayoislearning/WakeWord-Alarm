@@ -22,7 +22,8 @@ Android 15, app closed, phone locked with a PIN unless noted (`scripts/ring_chec
 - Reopening WakeWord hours after an alarm doesn't ring it again.
 - The extra early ring for rain sounds, and stopping it leaves the normal alarm to ring.
 - The alarm still rings after a restart. After a force stop (Android 13), reopening WakeWord
-  sets it again.
+  sets it again. If Android drops the alarms once more a moment later, WakeWord notices nothing
+  but puts them back within a minute (Android 14 and 15).
 - On a small phone with large text and the longest phrase, Stop is still on the screen.
 - Every screen opens, and the time picked on the wheel is the time Android gets.
 
@@ -147,6 +148,7 @@ Since then the words are translated too.
 | T47 | No internet, alarm unaffected | Same alarm in aeroplane mode: it rings on time and repeats the phrase, with no weather and no extra delay | ⬜ | |
 | T48 | Extra early ring on a wet morning | With rain or snow forecast, set 'Extra early ring' to 15 min and open WakeWord before bed: the alarm says 'Rain expected'. Lock the phone: the extra ring sounds early, and after Stop the normal alarm STILL rings at its set time | ⬜ | |
 | T49 | No extra ring on a dry morning | Same alarm with a dry forecast: no 'Rain expected' line, only the normal alarm rings | ⬜ | |
+| T53 | Swiped away and opened again at once | Set an alarm 5 min ahead, swipe WakeWord away, open it again straight away, wait 10 seconds, lock the phone: it rings on time | ⬜ | Matters most on Xiaomi, Huawei, Oppo, Vivo and OnePlus phones, which can stop swiped-away apps |
 | T10 | Alarms kept after update | Install this build over the last one: alarms and settings still there | ⬜ | |
 
 ## Known limits (not bugs)

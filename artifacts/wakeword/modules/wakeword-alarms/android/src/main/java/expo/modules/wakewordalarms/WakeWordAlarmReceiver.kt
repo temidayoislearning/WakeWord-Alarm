@@ -11,12 +11,37 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationManagerCompat
+import kotlin.concurrent.thread
 
 class WakeWordAlarmReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val id = intent.getStringExtra("alarmId") ?: return
     val phrase = intent.getStringExtra("phrase") ?: "Wake up"
+    runCatching { synchronized(alarmsLock) { noteFired(context, intent, id, phrase) } } // whatever happens here, it must ring
+    val settings = runCatching {
+      org.json.JSONObject(context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).getString(id, "{}") ?: "{}")
+    }.getOrNull()
+    if (isGlowId(id)) {
+      // A sunrise glow is silent and never rings: it only lights the screen before the alarm.
+      // Don't cover the ring screen if an extra early ring is already sounding.
+      if (WakeWordAlarmAudioService.currentAlarmId != null) return
+      runCatching { startSunriseGlow(context, id, settings?.optInt("glowMinutes", 20) ?: 20, settings?.optBoolean("glowSound", false) ?: false) }
+      return
+    }
+    try {
+      startWakeWordAudio(context, id, phrase, settings?.optString("voiceMode", "focused"), settings?.optString("recordingUri", ""), settings?.optString("voiceId", ""), settings?.optString("voiceLanguage", ""), settings?.optInt("rampSeconds", 0) ?: 0, settings?.optBoolean("sayWeather", false) ?: false, settings?.optInt("naturalVoice", -1) ?: -1, settings?.optString("language", ""), settings?.optString("pace", ""))
+    } catch (_: Exception) {
+      // Keep the alarm notification as a fallback if Android refuses the service.
+      Ringing.notificationOnly(context, id, phrase)
+      postAlarmNotification(context, id, phrase)
+    }
+  }
+
+  /** Sets a weekly alarm for next week, or crosses off one that rings once. */
+  private fun noteFired(context: Context, intent: Intent, id: String, phrase: String) {
     if (intent.action == "${context.packageName}.WAKEWORD_SNOOZE") {
       context.getSharedPreferences("wakeword-snoozes", Context.MODE_PRIVATE).edit().remove(id).apply()
     }
@@ -43,23 +68,6 @@ class WakeWordAlarmReceiver : BroadcastReceiver() {
         dismissed.add(id)
         dismissedPrefs.edit().putStringSet("ids", dismissed).apply()
       }
-    }
-    val settings = runCatching {
-      org.json.JSONObject(context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).getString(id, "{}") ?: "{}")
-    }.getOrNull()
-    if (isGlowId(id)) {
-      // A sunrise glow is silent and never rings: it only lights the screen before the alarm.
-      // Don't cover the ring screen if an extra early ring is already sounding.
-      if (WakeWordAlarmAudioService.currentAlarmId != null) return
-      runCatching { startSunriseGlow(context, id, settings?.optInt("glowMinutes", 20) ?: 20, settings?.optBoolean("glowSound", false) ?: false) }
-      return
-    }
-    try {
-      startWakeWordAudio(context, id, phrase, settings?.optString("voiceMode", "focused"), settings?.optString("recordingUri", ""), settings?.optString("voiceId", ""), settings?.optString("voiceLanguage", ""), settings?.optInt("rampSeconds", 0) ?: 0, settings?.optBoolean("sayWeather", false) ?: false, settings?.optInt("naturalVoice", -1) ?: -1, settings?.optString("language", ""), settings?.optString("pace", ""))
-    } catch (_: Exception) {
-      // Keep the alarm notification as a fallback if Android refuses the service.
-      Ringing.notificationOnly(context, id, phrase)
-      postAlarmNotification(context, id, phrase)
     }
   }
 
@@ -147,17 +155,41 @@ internal fun armAlarm(manager: AlarmManager, id: String, triggerAt: Long, show: 
   else manager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, show), pending)
 }
 
+/** Held while the stored alarms are read or changed, so that restoring them can't bring back one that is being deleted. */
+internal val alarmsLock = Any()
+
+private val again = Handler(Looper.getMainLooper())
+
+/**
+ * Hands the alarms to Android again, several times over the next five minutes.
+ *
+ * When an app is force-stopped, which some phones do when it is swiped away, Android tells its alarm
+ * service so in the background. On a busy phone that comes late (more than 25 seconds, on an Android 14
+ * emulator), and it wipes every alarm the app has. If the app has been opened again by then, those are
+ * the alarms it has just put back: the list says ON, nothing would ring, and nobody is told.
+ */
+internal fun keepAlarmsArmed(context: Context, leavingApp: Boolean = false) {
+  val app = context.applicationContext
+  again.removeCallbacksAndMessages(null)
+  // Android may freeze an app 10 seconds after it was left. What is still waiting then runs when it is opened again.
+  val seconds = if (leavingApp) listOf(0, 4, 9, 45, 120, 300) else listOf(5, 20, 45, 120, 300)
+  for (delay in seconds) again.postDelayed({
+    thread { runCatching { restoreAlarms(app, graceMs = 2 * 60_000L) } }
+  }, delay * 1000L)
+}
+
 /**
  * Hand every saved alarm and pending snooze back to Android, which forgets them after a restart
  * and also after a force stop (some phones force-stop apps when they are swiped away). Safe to
  * repeat: each alarm replaces its own earlier copy.
  *
- * [graceMs] leaves alone anything due in the last moments, because it may be about to ring.
+ * [graceMs] leaves alone anything due in the last moments or the very next, because it may be about
+ * to ring: setting it again would move it to next week.
  */
-internal fun restoreAlarms(context: Context, graceMs: Long = 0L) {
+internal fun restoreAlarms(context: Context, graceMs: Long = 0L) = synchronized(alarmsLock) {
   val prefs = context.getSharedPreferences("wakeword-native-alarms", Context.MODE_PRIVATE)
   val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) return
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !manager.canScheduleExactAlarms()) return@synchronized
   val now = System.currentTimeMillis()
   // Restore snoozes that are still pending; tell the user about ones that were missed.
   val snoozePrefs = context.getSharedPreferences("wakeword-snoozes", Context.MODE_PRIVATE)
@@ -196,6 +228,7 @@ internal fun restoreAlarms(context: Context, graceMs: Long = 0L) {
       }
       val records = if (days == null || days.length() == 0) listOf(-1) else (0 until days.length()).map { days.getInt(it) }
       for (day in records) {
+        if (graceMs > 0 && nextOccurrenceFor(now - graceMs, item.optInt("hour"), item.optInt("minute"), day) < now + 3_000) continue
         val code = stableRequestCodeFor(id, day)
         val fire = Intent(context, WakeWordAlarmReceiver::class.java).apply {
           action = "${context.packageName}.WAKEWORD_ALARM"
@@ -221,7 +254,7 @@ internal fun restoreAlarms(context: Context, graceMs: Long = 0L) {
 /** The extra ring for rain or snow (lib/earlyRing.ts). It rings normally but isn't the user's alarm. */
 internal fun isEarlyId(id: String) = id.endsWith("~early")
 
-internal fun scheduleSnoozeAt(context: Context, id: String, phrase: String, triggerAt: Long) {
+internal fun scheduleSnoozeAt(context: Context, id: String, phrase: String, triggerAt: Long): Unit = synchronized(alarmsLock) {
   val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
   val requestCode = stableRequestCodeFor("$id-snooze", -1)
   val fire = Intent(context, WakeWordAlarmReceiver::class.java).apply {

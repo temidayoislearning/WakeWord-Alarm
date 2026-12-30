@@ -104,7 +104,8 @@ async function scheduleGlows(alarm: SchedulableWakeAlarm) {
 
 async function scheduleOnePart(alarm: SchedulableWakeAlarm) {
   const androidNotificationPermissions = Platform.OS === 'android'
-    ? await ensureAlarmNotificationsAllowed()
+    // Whatever goes wrong with notifications, the alarm itself must still be set.
+    ? await ensureAlarmNotificationsAllowed().catch(() => ({ notificationsAllowed: false }))
     : null;
   const native = await scheduleNativeAlarm(alarm).catch(() => ({
     available: false,
