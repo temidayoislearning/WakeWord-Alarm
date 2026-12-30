@@ -75,6 +75,7 @@ def reopen():
     for attempt in range(3):  # Android sometimes puts its home screen back on top
         app.open_app()
         if wait_for(lambda: find(screen(), id='new-alarm'), 40):
+            time.sleep(2)
             return
     raise RuntimeError('The app did not open')
 
