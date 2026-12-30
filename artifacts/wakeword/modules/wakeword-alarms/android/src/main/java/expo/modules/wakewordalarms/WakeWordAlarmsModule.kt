@@ -139,10 +139,10 @@ class WakeWordAlarmsModule : Module() {
 
     // Natural voices: make the clip for an alarm ahead of time. Resolves to its file, or null if
     // this phone can't make it (the alarm then uses the phone's own voice).
-    AsyncFunction("makeNaturalVoice") { phrase: String, spoken: String, voice: Int, language: String?, promise: Promise ->
+    AsyncFunction("makeNaturalVoice") { phrase: String, spoken: String, voice: Int, language: String?, pace: String?, promise: Promise ->
       val context = appContext.reactContext
       if (context == null) promise.resolve(null)
-      else NaturalVoice.make(context, phrase, spoken, voice, language) { clip -> promise.resolve(clip?.let { Uri.fromFile(it).toString() }) }
+      else NaturalVoice.make(context, NaturalVoice.Words(phrase, voice, language, relaxed = pace != "normal"), spoken) { clip -> promise.resolve(clip?.let { Uri.fromFile(it).toString() }) }
     }
 
     AsyncFunction("keepNaturalVoices") { wanted: List<Map<String, Any?>> ->
@@ -150,7 +150,7 @@ class WakeWordAlarmsModule : Module() {
       NaturalVoice.keepOnly(context, wanted.mapNotNull { item ->
         val phrase = item["phrase"] as? String ?: return@mapNotNull null
         val voice = (item["voice"] as? Number)?.toInt() ?: return@mapNotNull null
-        Triple(phrase, voice, item["language"] as? String)
+        NaturalVoice.Words(phrase, voice, item["language"] as? String, relaxed = item["pace"] != "normal")
       })
     }
 
@@ -170,7 +170,7 @@ class WakeWordAlarmsModule : Module() {
       val id = input["id"] as? String ?: return@AsyncFunction false
       val phrase = input["phrase"] as? String ?: "Wake up"
       try {
-        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String, ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300), input["sayWeather"] as? Boolean ?: false, (input["naturalVoice"] as? Number)?.toInt() ?: -1, input["language"] as? String)
+        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String, ((input["rampSeconds"] as? Number)?.toInt() ?: 0).coerceIn(0, 300), input["sayWeather"] as? Boolean ?: false, (input["naturalVoice"] as? Number)?.toInt() ?: -1, input["language"] as? String, input["pace"] as? String)
         true
       } catch (_: Exception) { false }
     }
@@ -311,6 +311,7 @@ class WakeWordAlarmsModule : Module() {
       .put("recordingUri", input["recordingUri"] as? String ?: "")
       .put("naturalVoice", number("naturalVoice", -1))
       .put("language", input["language"] as? String ?: "")
+      .put("pace", input["pace"] as? String ?: "")
       .put("voiceId", input["voiceId"] as? String ?: "")
       .put("voiceLanguage", input["voiceLanguage"] as? String ?: "")
       .put("rampSeconds", number("rampSeconds").coerceIn(0, 300))

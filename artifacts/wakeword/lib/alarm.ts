@@ -1,5 +1,5 @@
 import { formatSleepIn, hasWeekend } from '@/lib/sleepIn';
-import { DEFAULT_NATURAL_VOICE, NATURAL_VOICES_AVAILABLE, naturalVoiceName, naturalVoiceOf } from '@/lib/naturalVoices';
+import { DEFAULT_NATURAL_VOICE, DEFAULT_PACE, NATURAL_VOICES_AVAILABLE, naturalVoiceName, naturalVoiceOf, type Pace } from '@/lib/naturalVoices';
 import { PHRASE_IDEAS } from '@/lib/phrases';
 import { getVoiceMode, type VoiceModeId } from '@/lib/voiceModes';
 
@@ -16,6 +16,8 @@ export type WakeAlarm = {
   /** A natural voice (lib/naturalVoices.ts). Null: the user prefers a phone voice. Missing: saved
       before natural voices existed, and still rings in its phone voice. */
   naturalVoice?: number | null;
+  /** How a natural voice speaks. Missing: relaxed. */
+  pace?: Pace;
   /** The phone voice: used when there is no natural voice, and as the backup when there is. */
   voiceMode: VoiceModeId;
   recordingUri?: string;
@@ -70,9 +72,9 @@ export function nextNaturalVoice(last?: Pick<WakeAlarm, 'naturalVoice' | 'voiceL
  * A new alarm is ready to save as it is: once, at 7:00. It keeps the voice of the alarm made before
  * it. In another language it keeps the words too, because the ideas are in English.
  */
-export function newDraft(voice?: Pick<WakeAlarm, 'phrase' | 'original' | 'language' | 'naturalVoice' | 'voiceMode' | 'voiceId' | 'voiceLanguage'>): AlarmDraft {
+export function newDraft(voice?: Pick<WakeAlarm, 'phrase' | 'original' | 'language' | 'naturalVoice' | 'pace' | 'voiceMode' | 'voiceId' | 'voiceLanguage'>): AlarmDraft {
   return {
-    hour: 7, minute: 0, days: [], naturalVoice: nextNaturalVoice(voice),
+    hour: 7, minute: 0, days: [], naturalVoice: nextNaturalVoice(voice), pace: voice?.pace ?? DEFAULT_PACE,
     ...(voice?.language ? { phrase: voice.phrase, original: voice.original, language: voice.language } : { phrase: PHRASE_IDEAS[0] }),
     voiceMode: voice?.voiceMode ?? DEFAULT_VOICE, voiceId: voice?.voiceId, voiceLanguage: voice?.voiceLanguage,
     snoozeMinutes: 5, rampSeconds: 0, glowMinutes: 0, glowSound: true, sayWeather: false, earlyMinutes: 0, sleepInMinutes: 0,
@@ -84,6 +86,7 @@ export function draftOf({ id: _id, enabled: _enabled, notificationIds: _notifica
   return {
     ...alarm,
     days: [...alarm.days],
+    pace: alarm.pace ?? DEFAULT_PACE,
     snoozeMinutes: alarm.snoozeMinutes ?? 5,
     rampSeconds: alarm.rampSeconds ?? 0,
     glowMinutes: alarm.glowMinutes ?? 0,

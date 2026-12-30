@@ -103,7 +103,7 @@ export function AlarmEditor({ alarm, initial, now, saving, covered, city, langua
     if (naturalVoiceOf(draft) === null) return;
     const timer = setTimeout(() => void prepareNaturalVoice(draft), 900);
     return () => clearTimeout(timer);
-  }, [draft.phrase, draft.naturalVoice, draft.recordingUri, draft.language]);
+  }, [draft.phrase, draft.naturalVoice, draft.recordingUri, draft.language, draft.pace]);
 
   // A Spanish voice reads English words as English with a Spanish accent, which nobody expects.
   useEffect(() => {

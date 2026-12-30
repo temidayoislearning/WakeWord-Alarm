@@ -34,7 +34,7 @@ export const VOICE_MODES: VoiceMode[] = [
   {
     id: 'focused', label: 'Focused', detail: 'Clear & calm',
     personality: 'Neutral and distraction-free for study or work alarms.',
-    rate: 0.96, pitch: 1, volume: 1, repeatDelayMs: 900,
+    rate: 0.9, pitch: 1, volume: 1, repeatDelayMs: 1900,
     preferredVoiceHints: ['daniel', 'aaron', 'samantha', 'enhanced'],
   },
   {

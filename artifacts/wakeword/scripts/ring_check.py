@@ -444,7 +444,7 @@ def sleep_sounds():
     tap(find(screen(), id='tab-sleep'))
     tap(scroll_to(id='sleep-sounds'))
     ids = sorted({node.get('resource-id') for node in screen() if re.fullmatch(r'wind-down-[a-z-]*[a-z]', node.get('resource-id') or '')} - {'wind-down-play'})
-    report('there are nine sounds', len(ids) == 9, str(ids))
+    report('there are eight sounds', len(ids) == 8, str(ids))
     photo('sounds')
     for number, sound in enumerate(ids):
         tap(scroll_to(id=sound))
@@ -808,7 +808,7 @@ def phone_file():
     """The very file people install. This emulator translates its code, which is slow, so the alarm says very little."""
     make_alarm(phrase='Wake up')
     # The app also made a clip of the words it suggested, so look for this one: see file() in NaturalVoice.kt.
-    clip = hashlib.sha256(b'1|0|Wake up').hexdigest()[:32] + '.wav'
+    clip = hashlib.sha256(b'1|0|Wake up|relaxed').hexdigest()[:32] + '.wav'
     made = wait_for(lambda: clip in clips(), 480, every=3)
     print('the natural voice', 'was made' if made else f'was still being made after 8 minutes, so the phone speaks instead (clips so far: {len(clips())})')
     report('the app is still running', shell(f'pidof {PACKAGE}').strip())
@@ -982,7 +982,7 @@ def language():
     tap(scroll_to(id='weekdays'))
     save_alarm()
     # The clip of these words, read as Spanish: see file() in NaturalVoice.kt.
-    clip = hashlib.sha256(f'1|0|{spanish}|es'.encode()).hexdigest()[:32] + '.wav'
+    clip = hashlib.sha256(f'1|0|{spanish}|es|relaxed'.encode()).hexdigest()[:32] + '.wav'
     if report('the natural voice says it in Spanish', wait_for(lambda: clip in clips(), 180, every=2), f'{len(clips())} clips'):
         data = subprocess.run(['adb', 'exec-out', f'cat /data/data/{PACKAGE}/files/natural-voice/{clip}'], capture_output=True, timeout=60).stdout
         text = base64.b64encode(data).decode()

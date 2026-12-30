@@ -105,7 +105,7 @@ class WakeWordAlarmAudioService : Service() {
     requestAudioFocus()
     if (rampMs > 0) rampHandler.post(rampTick)
     if (!uri.isNullOrBlank() && playRecording(uri)) return START_NOT_STICKY
-    val clip = if (naturalVoice >= 0) NaturalVoice.clip(this, phrase, naturalVoice, intent.getStringExtra("language")) else null
+    val clip = if (naturalVoice >= 0) NaturalVoice.clip(this, NaturalVoice.Words(phrase, naturalVoice, intent.getStringExtra("language"), relaxed = intent.getStringExtra("pace") != "normal")) else null
     if (clip != null && playRecording(Uri.fromFile(clip).toString())) {
       if (sayWeather) fetchWeather { sayWeatherBetween(it) }
       return START_NOT_STICKY
@@ -223,7 +223,7 @@ class WakeWordAlarmAudioService : Service() {
       "cheerful" -> Triple(1.02f, 1.14f, 800L)
       "calm" -> Triple(0.82f, 0.94f, 1350L)
       "robotic" -> Triple(0.92f, 0.72f, 700L)
-      else -> Triple(0.96f, 1.00f, 900L)
+      else -> Triple(0.90f, 1.00f, 1900L)
     }
     delayMs = delay
     tts = TextToSpeech(this) { status ->
@@ -371,7 +371,7 @@ class WakeWordAlarmAudioService : Service() {
   }
 }
 
-internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0, sayWeather: Boolean = false, naturalVoice: Int = -1, language: String? = null) {
+internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null, rampSeconds: Int = 0, sayWeather: Boolean = false, naturalVoice: Int = -1, language: String? = null, pace: String? = null) {
   val intent = Intent(context, WakeWordAlarmAudioService::class.java).apply {
     putExtra("alarmId", id)
     putExtra("phrase", phrase)
@@ -383,6 +383,7 @@ internal fun startWakeWordAudio(context: Context, id: String, phrase: String, vo
     putExtra("sayWeather", sayWeather)
     putExtra("naturalVoice", naturalVoice)
     putExtra("language", language)
+    putExtra("pace", pace)
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
 }

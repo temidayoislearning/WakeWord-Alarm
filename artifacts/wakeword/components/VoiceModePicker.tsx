@@ -13,7 +13,7 @@ import type { PhoneVoices } from '@/hooks/usePhoneVoices';
 import { useVoicePreview } from '@/hooks/useVoicePreview';
 import type { AlarmDraft } from '@/lib/alarm';
 import { languageCode, languageName, languageOf } from '@/lib/language';
-import { DEFAULT_NATURAL_VOICE, NATURAL_LANGUAGES, NATURAL_VOICES, NATURAL_VOICES_AVAILABLE, naturalVoiceName, naturalVoiceOf } from '@/lib/naturalVoices';
+import { DEFAULT_NATURAL_VOICE, DEFAULT_PACE, NATURAL_LANGUAGES, NATURAL_VOICES, NATURAL_VOICES_AVAILABLE, naturalVoiceName, naturalVoiceOf } from '@/lib/naturalVoices';
 import { getVoiceMode, VOICE_MODES } from '@/lib/voiceModes';
 import type { DeviceVoice } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
@@ -108,6 +108,9 @@ export function VoiceModePicker({ draft, onChange, phone, onOpenLanguage, onOpen
                 onPress={() => { setNaturalVoice(id); change({ naturalVoice: id, recordingUri: undefined }); }} />
             ))}
           </RowGroup>
+          <Chips label="Pace" value={draft.pace ?? DEFAULT_PACE} onChange={(pace) => change({ pace })}
+            options={[{ value: 'relaxed', label: 'Relaxed', testID: 'pace-relaxed' }, { value: 'normal', label: 'Normal', testID: 'pace-normal' }]} />
+          <Help>Relaxed speaks a little slower and pauses longer before it repeats.</Help>
           <Help>They’re made on your phone, so they work offline and your words stay private.</Help>
           <View>
             <Help>These voices are computer-made. Please don’t use them to deceive, harass or imitate anyone.</Help>

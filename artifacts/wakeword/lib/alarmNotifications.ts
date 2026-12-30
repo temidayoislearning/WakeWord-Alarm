@@ -24,6 +24,7 @@ export type SchedulableWakeAlarm = {
   sayWeather?: boolean;
   naturalVoice?: number | null;
   language?: string;
+  pace?: 'relaxed' | 'normal';
   /** Ring this much later on Saturday and Sunday (repeating alarms only). */
   sleepInMinutes?: number;
 };

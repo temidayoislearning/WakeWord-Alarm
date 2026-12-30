@@ -30,11 +30,19 @@ import kotlin.math.tanh
  * clip is missing for any reason, the alarm uses the phone's own voice, and then the alarm tone.
  */
 internal object NaturalVoice {
+  /**
+   * What a clip says, and how. [language] is the one the words are in, if someone chose it; otherwise the
+   * voice works it out. [relaxed] speaks a little more slowly and waits longer before the words come again.
+   */
+  data class Words(val phrase: String, val voice: Int, val language: String?, val relaxed: Boolean)
+
   /** Part of every clip's name. Raise it when the voices or lib/speakable.ts change, to make clips again. */
   private const val VERSION = 1
   private const val FOLDER = "natural-voice" // the model in the app's assets, and the clips on the phone
   private const val STEPS = 10 // fewer is faster but drops words: at 5, "take your medicine" lost its "your"
   private const val PAUSE_SECONDS = 0.9f // of quiet at the end of a clip, because alarms loop it
+  private const val RELAXED_PAUSE_SECONDS = 2.4f
+  private const val RELAXED_SPEED = 0.88f // every voice still said every test word at 0.82
   private const val LOUDNESS = 0.2f // average level of the speech, the same for every voice
   private const val WAV_HEADER = 44
   private const val KEEP_LOADED_SECONDS = 45L
@@ -45,31 +53,34 @@ internal object NaturalVoice {
   private var engine: OfflineTts? = null
   private var unloading: ScheduledFuture<*>? = null
 
-  /** The clip for these words, if this phone has it. Quick enough for a ringing alarm. */
-  fun clip(context: Context, phrase: String, voice: Int, language: String?): File? =
-    ready(context, phrase, voice, language) ?: ready(context, phrase, voice, null)
+  /**
+   * The clip for these words, if this phone has it. Quick enough for a ringing alarm. The same words at the
+   * other pace will do too: right after an update that is all there is, until the app has been opened.
+   */
+  fun clip(context: Context, words: Words): File? =
+    listOf(words, words.copy(relaxed = !words.relaxed), words.copy(language = null), words.copy(language = null, relaxed = !words.relaxed))
+      .firstNotNullOfOrNull { ready(context, it) }
 
-  private fun ready(context: Context, phrase: String, voice: Int, language: String?): File? =
-    file(context, phrase, voice, language).takeIf { it.length() > WAV_HEADER }
+  private fun ready(context: Context, words: Words): File? = file(context, words).takeIf { it.length() > WAV_HEADER }
 
   /**
    * Makes the clip unless the phone already has it, then calls [done] with it, or with null if it
-   * can't be made. [spoken] is [phrase] with shorthand written out for the voice (lib/speakable.ts).
-   * [language] is the one the words are in, if someone chose it. Otherwise the voice works it out.
+   * can't be made. [spoken] is the phrase with shorthand written out for the voice (lib/speakable.ts).
    */
-  fun make(context: Context, phrase: String, spoken: String, voice: Int, language: String?, done: (File?) -> Unit) {
+  fun make(context: Context, words: Words, spoken: String, done: (File?) -> Unit) {
     val app = context.applicationContext
     worker.execute {
-      done(ready(app, phrase, voice, language) ?: runCatching { create(app, file(app, phrase, voice, language), spoken, voice, language) }
+      done(ready(app, words) ?: runCatching { create(app, words, spoken) }
         .onFailure { Log.w(TAG, "could not make a clip", it) }.getOrNull())
     }
   }
 
   /** Deletes clips that no alarm uses any more. Recent ones stay: an alarm may be being edited. */
-  fun keepOnly(context: Context, wanted: List<Triple<String, Int, String?>>) {
+  fun keepOnly(context: Context, wanted: List<Words>) {
     val app = context.applicationContext
     worker.execute {
-      val names = wanted.map { (phrase, voice, language) -> file(app, phrase, voice, language).name }.toSet()
+      // A clip that could not be made yet still needs its stand-in.
+      val names = wanted.flatMap { words -> listOfNotNull(file(app, words).name, if (ready(app, words) == null) clip(app, words)?.name else null) }.toSet()
       val yesterday = System.currentTimeMillis() - DAY_MS
       folder(app).listFiles()?.filter { it.name.substringBefore(".wav") + ".wav" !in names && it.lastModified() < yesterday }?.forEach { it.delete() }
     }
@@ -77,13 +88,14 @@ internal object NaturalVoice {
 
   private fun folder(context: Context) = File(context.filesDir, FOLDER)
 
-  private fun file(context: Context, phrase: String, voice: Int, language: String?): File {
-    val name = "$VERSION|$voice|${phrase.trim()}" + if (language.isNullOrBlank()) "" else "|$language"
+  private fun file(context: Context, words: Words): File {
+    val name = "$VERSION|${words.voice}|${words.phrase.trim()}" + (if (words.language.isNullOrBlank()) "" else "|${words.language}") + if (words.relaxed) "|relaxed" else ""
     val key = MessageDigest.getInstance("SHA-256").digest(name.toByteArray())
     return File(folder(context), key.take(16).joinToString("") { "%02x".format(it) } + ".wav")
   }
 
-  private fun create(context: Context, target: File, spoken: String, voice: Int, language: String?): File? {
+  private fun create(context: Context, words: Words, spoken: String): File? {
+    val target = file(context, words)
     if (spoken.isBlank() || WakeWordAlarmAudioService.currentAlarmId != null) return null
     val memory = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     if (memory.isLowRamDevice || ActivityManager.MemoryInfo().also(memory::getMemoryInfo).lowMemory) return null
@@ -97,16 +109,16 @@ internal object NaturalVoice {
     val started = System.currentTimeMillis()
     unfinished.writeText("$started")
     val speech = load(context).generateWithConfig(spoken, GenerationConfig().apply {
-      sid = voice
-      speed = 1f
+      sid = words.voice
+      speed = if (words.relaxed) RELAXED_SPEED else 1f
       numSteps = STEPS
       // The same words always sound the same. The model can work out the language itself ("na"), but
       // not always from a few words: it read the Dutch "Je les begint om 9 uur" as if it were French.
-      extra = mapOf("seed" to "1", "lang" to if (language.isNullOrBlank()) "na" else language)
+      extra = mapOf("seed" to "1", "lang" to if (words.language.isNullOrBlank()) "na" else words.language)
     })
     unloadLater()
     unfinished.delete()
-    val wav = wav(speech.samples, speech.sampleRate) ?: return null
+    val wav = wav(speech.samples, speech.sampleRate, if (words.relaxed) RELAXED_PAUSE_SECONDS else PAUSE_SECONDS) ?: return null
     // Written under another name first, so an alarm can never find half a clip.
     val part = File(target.path + ".part")
     FileOutputStream(part).use { it.write(wav); it.fd.sync() }
@@ -151,7 +163,7 @@ internal object NaturalVoice {
   }
 
   /** A 16-bit WAV file: quiet edges trimmed, evened out to a loud, steady level, with a pause at the end. */
-  private fun wav(samples: FloatArray, rate: Int): ByteArray? {
+  private fun wav(samples: FloatArray, rate: Int, pauseSeconds: Float): ByteArray? {
     val quiet = (samples.maxOfOrNull { abs(it) } ?: 0f) * 0.02f
     if (quiet < 0.0002f) return null
     val from = (samples.indexOfFirst { abs(it) > quiet } - rate / 20).coerceAtLeast(0)
@@ -161,7 +173,7 @@ internal object NaturalVoice {
     for (i in from until to) if (abs(samples[i]) > quiet) { energy += samples[i] * samples[i]; count++ }
     if (count < rate / 10) return null
     val gain = LOUDNESS / sqrt(energy / count).toFloat()
-    val bytes = (to - from + (rate * PAUSE_SECONDS).toInt()) * 2
+    val bytes = (to - from + (rate * pauseSeconds).toInt()) * 2
     val out = ByteBuffer.allocate(WAV_HEADER + bytes).order(ByteOrder.LITTLE_ENDIAN)
     out.put("RIFF".toByteArray()).putInt(36 + bytes).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
       .putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(bytes)

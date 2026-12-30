@@ -36,7 +36,11 @@ export const NATURAL_LANGUAGES = new Set(NATURAL_VOICES_AVAILABLE ? [
   'en', 'ar', 'bg', 'cs', 'da', 'de', 'el', 'es', 'et', 'fi', 'fr', 'hi', 'hr', 'hu', 'id', 'it', 'ja', 'ko', 'lt', 'lv', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'tr', 'uk', 'vi',
 ] : []);
 
-type Speaks = { phrase: string; naturalVoice?: number | null; recordingUri?: string; language?: string };
+/** Relaxed is a little slower, with a longer pause before the words come again (NaturalVoice.kt). */
+export type Pace = 'relaxed' | 'normal';
+export const DEFAULT_PACE: Pace = 'relaxed';
+
+type Speaks = { phrase: string; naturalVoice?: number | null; recordingUri?: string; language?: string; pace?: Pace };
 
 /** The natural voice this alarm really uses, or null for a phone voice or a recording. */
 export function naturalVoiceOf(alarm: Pick<Speaks, 'naturalVoice' | 'recordingUri'>) {
@@ -52,12 +56,12 @@ export async function prepareNaturalVoice(alarm: Speaks): Promise<string | null>
   const voice = naturalVoiceOf(alarm);
   const spoken = speakable(alarm.phrase, !alarm.language && phoneIsEnglish());
   if (voice === null || !spoken) return null;
-  return makeNaturalVoice(alarm.phrase.trim(), spoken, voice, alarm.language).catch(() => null);
+  return makeNaturalVoice(alarm.phrase.trim(), spoken, voice, alarm.language, alarm.pace ?? DEFAULT_PACE).catch(() => null);
 }
 
 /** Makes any clip that is missing, one at a time, then clears out clips no alarm needs any more. */
 export async function refreshNaturalVoices(alarms: Speaks[]) {
   const wanted = alarms.filter((alarm) => naturalVoiceOf(alarm) !== null);
   for (const alarm of wanted) await prepareNaturalVoice(alarm);
-  await keepNaturalVoices(wanted.map((alarm) => ({ phrase: alarm.phrase, voice: alarm.naturalVoice as number, language: alarm.language }))).catch(() => undefined);
+  await keepNaturalVoices(wanted.map((alarm) => ({ phrase: alarm.phrase, voice: alarm.naturalVoice as number, language: alarm.language, pace: alarm.pace ?? DEFAULT_PACE }))).catch(() => undefined);
 }

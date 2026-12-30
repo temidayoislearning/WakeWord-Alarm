@@ -109,16 +109,17 @@ export function WindDownCard({ alarmRinging, open, onPress, testID }: Props) {
 
   const remaining = playing ? Math.max(0, playing.endsAt - now) : 0;
 
-  const name = WIND_DOWN_SOUNDS.find((item) => item.id === sound)?.name ?? '';
+  const chosen = WIND_DOWN_SOUNDS.find((item) => item.id === sound) ?? WIND_DOWN_SOUNDS[0];
 
   return (
-    <ExpandRow icon="headphones" title="Wind-down sounds" detail={playing ? `${name} · ${Math.ceil(remaining / 60000)} min left` : 'Rain, waves, a campfire and more'} open={open} onPress={onPress} testID={testID}>
+    <ExpandRow icon="headphones" title="Wind-down sounds" detail={playing ? `${chosen.name} · ${Math.ceil(remaining / 60000)} min left` : 'Rain, waves, a campfire and more'} open={open} onPress={onPress} testID={testID}>
       <Chips threes value={sound} onChange={(value) => choose({ sound: value })}
         options={WIND_DOWN_SOUNDS.map((item) => ({ value: item.id, label: item.name, testID: `wind-down-${item.id}` }))} />
       <Chips label="Stop after" value={minutes} onChange={(value) => choose({ minutes: value })}
         options={WIND_DOWN_TIMERS.map((value) => ({ value: value as number, label: `${value} min`, spoken: `Stop after ${value} minutes`, testID: `wind-down-timer-${value}` }))} />
       <BigButton tone={playing ? 'quiet' : 'main'} icon={playing ? 'square' : 'play'} label={playing ? 'Stop' : 'Play'} onPress={() => (playing ? stop() : void start(sound, minutes))} testID="wind-down-play" />
       <Help>{playing ? `Fades out by ${clockLabel(playing.endsAt)}. You can lock your phone.` : 'Plays with your phone locked, then fades out. Your alarms still ring.'}</Help>
+      {chosen.by ? <Help>A real recording by {chosen.by}, shared on Freesound.</Help> : null}
     </ExpandRow>
   );
 }

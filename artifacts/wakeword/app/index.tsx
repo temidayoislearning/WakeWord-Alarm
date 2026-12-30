@@ -313,7 +313,7 @@ export default function WakeWordHome() {
     const end = new Date(current.endsAt);
     return {
       id: NAP_ID, hour: end.getHours(), minute: end.getMinutes(), phrase: current.phrase ?? NAP_PHRASE, language: current.language, days: [], enabled: true, notificationIds: [],
-      naturalVoice: nextNaturalVoice(sameLanguage ? voiceFrom : undefined), voiceMode: voiceFrom?.voiceMode ?? DEFAULT_VOICE, snoozeMinutes: 5,
+      naturalVoice: nextNaturalVoice(sameLanguage ? voiceFrom : undefined), pace: voiceFrom?.pace, voiceMode: voiceFrom?.voiceMode ?? DEFAULT_VOICE, snoozeMinutes: 5,
       ...(sameLanguage ? { voiceId: voiceFrom?.voiceId, voiceLanguage: voiceFrom?.voiceLanguage } : {}),
     };
   };
@@ -760,7 +760,7 @@ export default function WakeWordHome() {
 
   // Natural voices are made ahead of time, never while something rings. This fills in any clip that
   // is missing, a few seconds after opening so that a ringing alarm shows itself first.
-  const voiceKey = JSON.stringify([...alarms.map((a) => [a.phrase, a.naturalVoice ?? null, a.recordingUri ?? null, a.language ?? null]), nap ? 'nap' : null]);
+  const voiceKey = JSON.stringify([...alarms.map((a) => [a.phrase, a.naturalVoice ?? null, a.recordingUri ?? null, a.language ?? null, a.pace ?? null]), nap ? 'nap' : null]);
   useEffect(() => {
     if (!loaded || isRinging) return;
     const timer = setTimeout(() => {

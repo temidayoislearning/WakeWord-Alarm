@@ -30,6 +30,23 @@ words on the phone, under [Google's ML Kit terms](https://developers.google.com/
 - A language is downloaded over mobile data only if the user agrees, and removed when unused.
 - It is used only on phones, tablets and computers, not in cars, TVs or speakers.
 
+## The sleep sounds
+
+Real recordings from [Freesound](https://freesound.org), all "Creative Commons 0": their makers gave up all rights, so the
+app may be free or paid and owes them nothing. The Sleep tab names them anyway. Each licence was read on the recording's
+own page on 30 December 2026. Changed: trimmed, filtered, evened out and made to loop (`assets/sounds/recordings.py`).
+
+| Sound | Recording | By |
+|---|---|---|
+| Rain | [gentle rainfall](https://freesound.org/s/416227/), woods in New Hampshire | rasunter255 |
+| Thunder | [rain and rolling thunder](https://freesound.org/s/215750/) | yammerhant |
+| Waves, also in the gradual wake | [Waves On The Beach (Sand Wash)](https://freesound.org/s/470648/), Falmouth | ralph.whitehead |
+| Stream | [stream2](https://freesound.org/s/333987/), a small stream in the woods | gluckose |
+| Campfire | [Campfire 02](https://freesound.org/s/729396/) | HECKFRICKER |
+| Crickets | [Crickets At Night - Clean sound](https://freesound.org/s/522298/), and far away behind them [Northern California Crickets](https://freesound.org/s/704381/) | Defelozedd94, ellie.vanderlip |
+
+Soft music and brown noise are computer-made for this app (`assets/sounds/make_sounds.py`).
+
 ## Worth knowing
 Supertone has ended development of Supertonic, so there will be no fixes or new voices. The engine is
 still maintained. Newer engine versions no longer contain espeak-ng, whose GPL licence would apply to

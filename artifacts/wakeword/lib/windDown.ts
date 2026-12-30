@@ -1,20 +1,20 @@
 /**
- * Wind-down sounds for falling asleep. The loops in assets/sounds are synthesised by
- * assets/sounds/make_sounds.py (no recordings, so no licensing), and loop with no seam.
- * They play offline from inside the app and stop on a sleep timer with a gentle fade-out.
+ * Wind-down sounds for falling asleep. Most are real recordings that people gave away on Freesound
+ * (assets/sounds/recordings.py); soft music and brown noise are made by assets/sounds/make_sounds.py.
+ * They play offline from inside the app, loop with no seam, and stop on a timer with a gentle fade-out.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+/** `by`: who recorded it. They asked for nothing in return, so the app says thanks. */
 export const WIND_DOWN_SOUNDS = [
-  { id: 'rain', name: 'Rain', source: require('@/assets/sounds/rain.m4a') },
-  { id: 'thunder', name: 'Thunder', source: require('@/assets/sounds/thunder.m4a') },
-  { id: 'ocean-waves', name: 'Waves', source: require('@/assets/sounds/ocean-waves.m4a') },
-  { id: 'stream', name: 'Stream', source: require('@/assets/sounds/stream.m4a') },
-  { id: 'campfire', name: 'Campfire', source: require('@/assets/sounds/campfire.m4a') },
-  { id: 'crickets', name: 'Crickets', source: require('@/assets/sounds/crickets.m4a') },
-  { id: 'purring-cat', name: 'Purring cat', source: require('@/assets/sounds/purring-cat.m4a') },
-  { id: 'soft-music', name: 'Soft music', source: require('@/assets/sounds/soft-music.m4a') },
-  { id: 'brown-noise', name: 'Brown noise', source: require('@/assets/sounds/brown-noise.m4a') },
+  { id: 'rain', name: 'Rain', by: 'rasunter255', source: require('@/assets/sounds/rain.m4a') },
+  { id: 'thunder', name: 'Thunder', by: 'yammerhant', source: require('@/assets/sounds/thunder.m4a') },
+  { id: 'ocean-waves', name: 'Waves', by: 'ralph.whitehead', source: require('@/assets/sounds/ocean-waves.m4a') },
+  { id: 'stream', name: 'Stream', by: 'gluckose', source: require('@/assets/sounds/stream.m4a') },
+  { id: 'campfire', name: 'Campfire', by: 'HECKFRICKER', source: require('@/assets/sounds/campfire.m4a') },
+  { id: 'crickets', name: 'Crickets', by: 'Defelozedd94 and ellie.vanderlip', source: require('@/assets/sounds/crickets.m4a') },
+  { id: 'soft-music', name: 'Soft music', by: null, source: require('@/assets/sounds/soft-music.m4a') },
+  { id: 'brown-noise', name: 'Brown noise', by: null, source: require('@/assets/sounds/brown-noise.m4a') },
 ] as const;
 
 export type WindDownSoundId = (typeof WIND_DOWN_SOUNDS)[number]['id'];
