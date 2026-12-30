@@ -1,14 +1,20 @@
 /**
- * Wind-down sounds for falling asleep. The three loops in assets/sounds are synthesised by
+ * Wind-down sounds for falling asleep. The loops in assets/sounds are synthesised by
  * assets/sounds/make_sounds.py (no recordings, so no licensing), and loop with no seam.
  * They play offline from inside the app and stop on a sleep timer with a gentle fade-out.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const WIND_DOWN_SOUNDS = [
-  { id: 'rain', name: 'Rain', icon: 'cloud-drizzle', source: require('@/assets/sounds/rain.wav') },
-  { id: 'ocean-waves', name: 'Ocean waves', icon: 'wind', source: require('@/assets/sounds/ocean-waves.wav') },
-  { id: 'brown-noise', name: 'Brown noise', icon: 'radio', source: require('@/assets/sounds/brown-noise.wav') },
+  { id: 'rain', name: 'Rain', source: require('@/assets/sounds/rain.m4a') },
+  { id: 'thunder', name: 'Thunder', source: require('@/assets/sounds/thunder.m4a') },
+  { id: 'ocean-waves', name: 'Waves', source: require('@/assets/sounds/ocean-waves.m4a') },
+  { id: 'stream', name: 'Stream', source: require('@/assets/sounds/stream.m4a') },
+  { id: 'campfire', name: 'Campfire', source: require('@/assets/sounds/campfire.m4a') },
+  { id: 'crickets', name: 'Crickets', source: require('@/assets/sounds/crickets.m4a') },
+  { id: 'purring-cat', name: 'Purring cat', source: require('@/assets/sounds/purring-cat.m4a') },
+  { id: 'soft-music', name: 'Soft music', source: require('@/assets/sounds/soft-music.m4a') },
+  { id: 'brown-noise', name: 'Brown noise', source: require('@/assets/sounds/brown-noise.m4a') },
 ] as const;
 
 export type WindDownSoundId = (typeof WIND_DOWN_SOUNDS)[number]['id'];

@@ -112,8 +112,8 @@ export function WindDownCard({ alarmRinging, open, onPress, testID }: Props) {
   const name = WIND_DOWN_SOUNDS.find((item) => item.id === sound)?.name ?? '';
 
   return (
-    <ExpandRow icon="headphones" title="Wind-down sounds" detail={playing ? `${name} · ${Math.ceil(remaining / 60000)} min left` : 'Rain, waves or brown noise'} open={open} onPress={onPress} testID={testID}>
-      <Chips value={sound} onChange={(value) => choose({ sound: value })}
+    <ExpandRow icon="headphones" title="Wind-down sounds" detail={playing ? `${name} · ${Math.ceil(remaining / 60000)} min left` : 'Rain, waves, a campfire and more'} open={open} onPress={onPress} testID={testID}>
+      <Chips threes value={sound} onChange={(value) => choose({ sound: value })}
         options={WIND_DOWN_SOUNDS.map((item) => ({ value: item.id, label: item.name, testID: `wind-down-${item.id}` }))} />
       <Chips label="Stop after" value={minutes} onChange={(value) => choose({ minutes: value })}
         options={WIND_DOWN_TIMERS.map((value) => ({ value: value as number, label: `${value} min`, spoken: `Stop after ${value} minutes`, testID: `wind-down-timer-${value}` }))} />

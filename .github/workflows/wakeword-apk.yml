@@ -103,6 +103,7 @@ jobs:
         api: [35]
         scenario:
           - opens
+          - sleep-sounds
           - repeating
           - one-time
           - snooze-repeating

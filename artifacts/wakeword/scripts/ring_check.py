@@ -306,7 +306,9 @@ def save_alarm(button='set-alarm'):
     if later:
         print('the app warned:', [node.get('text') for node in screen() if node.get('text')][-4:])
         tap(later)
-    report('alarm is scheduled with Android', wait_for(armed, 10), ', '.join(f'{due:%a %H:%M}' for due in armed()))
+    if not report('alarm is scheduled with Android', wait_for(armed, 30), ', '.join(f'{due:%a %H:%M}' for due in armed())):
+        said = shell('dumpsys alarm')  # a very busy emulator can fail to answer in time, and says so at the end
+        print('Android said', len(said), 'characters about its alarms, ending:', said[-300:], '\nWakeWord in it:', said.count(PACKAGE), 'times')
 
 
 def start_nap():
@@ -432,6 +434,29 @@ def snooze_then_stop(first_minute):
 
 
 # --- Scenarios -----------------------------------------------------------------------------
+
+def sleep_sounds():
+    """Every wind-down sound plays, and the last one goes on with the phone locked."""
+    def sounding():
+        return sum('USAGE_MEDIA' in line and 'state:started' in line for line in shell('dumpsys audio').splitlines() if 'AudioPlaybackConfiguration' in line)
+
+    start_app(MONDAY.replace(hour=22, minute=0))
+    tap(find(screen(), id='tab-sleep'))
+    tap(scroll_to(id='sleep-sounds'))
+    ids = sorted({node.get('resource-id') for node in screen() if re.fullmatch(r'wind-down-[a-z-]*[a-z]', node.get('resource-id') or '')} - {'wind-down-play'})
+    report('there are nine sounds', len(ids) == 9, str(ids))
+    photo('sounds')
+    for number, sound in enumerate(ids):
+        tap(scroll_to(id=sound))
+        if not number:
+            tap(scroll_to(id='wind-down-play'))
+        time.sleep(2)
+        report(f'{sound} plays, and nothing else does', wait_for(lambda: sounding() == 1, 10), f'{sounding()} playing')
+    screen_off()
+    time.sleep(45)
+    report('it plays on with the phone locked', sounding() == 1)
+    report('nothing crashed', not find(screen(), text='Something went wrong') and 'FATAL EXCEPTION' not in adb('logcat', '-d', '-s', 'AndroidRuntime:E'))
+
 
 def opens():
     """First use: every screen opens, and the time picked on the wheel is the time Android gets."""
@@ -1069,7 +1094,7 @@ def force_stopped():
 SCENARIOS = {
     'natural-voice': natural_voice, 'natural-voice-missing': natural_voice_missing, 'natural-voice-weather': natural_voice_weather,
     'natural-voice-crash': natural_voice_crash, 'no-alarm-tone': no_alarm_tone, 'phone-file': phone_file,
-    'opens': opens, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'language': language, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
+    'opens': opens, 'sleep-sounds': sleep_sounds, 'app-open': app_open, 'early-ring': early_ring, 'voice': voice, 'language': language, 'phone-in-use': phone_in_use, 'small-phone': small_phone, 'force-stopped': force_stopped,
     'repeating': repeating, 'one-time': one_time, 'one-time-no-pin': one_time_no_pin, 'snooze-repeating': snooze_repeating, 'snooze-one-time': snooze_one_time,
     'opened-late': opened_late, 'reopened-later': reopened_later, 'reopened-at-once': reopened_at_once, 'nap': nap, 'nap-closed': nap_closed,
     'gradual-wake': gradual_wake, 'gradual-wake-no-pin': gradual_wake_no_pin, 'reboot': reboot,

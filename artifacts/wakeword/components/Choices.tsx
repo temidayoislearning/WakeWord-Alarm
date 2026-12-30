@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { useColors } from '@/hooks/useColors';
 
@@ -20,13 +20,14 @@ type ChipsProps<T> = {
   /** Leave out when a tap does something at once rather than choosing. */
   value?: T;
   onChange: (value: T) => void;
-  /** Three to a row, for longer lists. */
+  /** Three to a row, for longer lists. Two on a very small phone. */
   threes?: boolean;
 };
 
 /** One choice out of a few, side by side. */
 export function Chips<T extends string | number | null>({ label, options, value, onChange, threes }: ChipsProps<T>) {
   const colors = useColors();
+  const narrow = useWindowDimensions().width < 345;
   return (
     <View style={styles.group}>
       {label ? <Text style={[styles.label, { color: colors.foreground }]}>{label}</Text> : null}
@@ -41,7 +42,7 @@ export function Chips<T extends string | number | null>({ label, options, value,
               accessibilityLabel={option.spoken ?? option.label}
               testID={option.testID}
               onPress={() => { onChange(option.value); void Haptics.selectionAsync().catch(() => undefined); }}
-              style={({ pressed }) => [styles.chip, threes && styles.third, {
+              style={({ pressed }) => [styles.chip, threes && (narrow ? styles.half : styles.third), {
                 backgroundColor: selected ? colors.accent : colors.background,
                 borderColor: selected ? colors.primary : colors.border,
                 opacity: pressed ? 0.7 : 1,
@@ -96,7 +97,8 @@ const styles = StyleSheet.create({
   label: { fontFamily: 'Inter_500Medium', fontSize: 14 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: { flexGrow: 1, minWidth: 52, minHeight: 44, borderWidth: 1, borderRadius: 13, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 },
-  third: { flexGrow: 0, flexShrink: 0, flexBasis: '31.6%' },
+  third: { flexGrow: 0, flexShrink: 0, flexBasis: '31.6%', paddingHorizontal: 3 },
+  half: { flexGrow: 0, flexShrink: 0, flexBasis: '48.5%' },
   chipText: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
   check: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
   box: { width: 24, height: 24, borderRadius: 8, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
