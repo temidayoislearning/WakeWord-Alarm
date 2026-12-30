@@ -72,10 +72,11 @@ def take(name, clock='2141'):
 
 
 def reopen():
-    app.open_app()
-    if not wait_for(lambda: find(screen(), id='new-alarm'), 60):
-        raise RuntimeError('The app did not open')
-    time.sleep(2)
+    for attempt in range(3):  # Android sometimes puts its home screen back on top
+        app.open_app()
+        if wait_for(lambda: find(screen(), id='new-alarm'), 40):
+            return
+    raise RuntimeError('The app did not open')
 
 
 def main():
@@ -147,7 +148,14 @@ def main():
         take('glow', '0656')
     app.ring_at(MONDAY.replace(hour=7))
     if app.expect_ring_screen('the ring screen is up'):
-        time.sleep(9)  # after the glow, Android shows the alarm's notification on top of it for a while
+        app.hold_to_stop(app.stop_button())
+
+    # The next morning, without the glow: after it, Android shows the alarm's notification on top of the ring screen.
+    app.leave_app(kill=True)
+    app.screen_off(pin=False)
+    app.ring_at(MONDAY.replace(day=5, hour=7))
+    if app.expect_ring_screen('the ring screen is up again'):
+        time.sleep(2)
         take('ring', '0700')
         app.hold_to_stop(app.stop_button())
 
@@ -163,7 +171,7 @@ def main():
     time.sleep(8)  # long enough to make the Spanish voice too
     app.leave_app(kill=True)
     app.screen_off(pin=False)
-    app.ring_at(MONDAY.replace(day=5, hour=7))
+    app.ring_at(MONDAY.replace(day=6, hour=7))
     if app.expect_ring_screen('the ring screen is up in Spanish'):
         time.sleep(2)
         take('ring-spanish', '0700')
