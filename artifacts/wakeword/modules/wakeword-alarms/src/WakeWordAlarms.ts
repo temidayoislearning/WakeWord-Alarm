@@ -9,6 +9,18 @@ export type NativeAlarmInput = {
   voiceMode?: string;
   recordingUri?: string;
   voiceId?: string;
+  /** BCP-47 tag of the chosen voice, e.g. fr-FR. Lets the alarm keep the language if that voice disappears. */
+  voiceLanguage?: string;
+};
+
+export type DeviceVoice = {
+  id: string;
+  language: string;
+  requiresNetwork?: boolean;
+  quality?: number;
+  languageName?: string;
+  nativeLanguageName?: string;
+  regionName?: string;
 };
 
 export type NativeAlarmResult = {
@@ -24,7 +36,7 @@ type WakeWordAlarmsNative = {
   cancelAlarm(id: string): Promise<void>;
   startAlarmAudio?(alarm: NativeAlarmInput): Promise<boolean>;
   syncAlarmAudioSettings?(alarm: NativeAlarmInput): Promise<void>;
-  getAccentVoices?(): Promise<Array<{ id: string; language: string; requiresNetwork: boolean; quality?: number }>>;
+  getAccentVoices?(): Promise<DeviceVoice[]>;
   snoozeAlarm(id: string, phrase: string): Promise<boolean>;
   stopRinging(id: string): Promise<void>;
   requestAlarmPermission(): Promise<boolean>;
@@ -104,7 +116,7 @@ export async function syncNativeAlarmAudioSettings(alarm: NativeAlarmInput): Pro
   if (module?.syncAlarmAudioSettings) await module.syncAlarmAudioSettings(alarm);
 }
 
-export async function getAccentVoices(): Promise<Array<{ id: string; language: string; requiresNetwork: boolean; quality?: number }>> {
+export async function getAccentVoices(): Promise<DeviceVoice[]> {
   const module = getNativeModule();
   return module?.getAccentVoices ? module.getAccentVoices() : [];
 }

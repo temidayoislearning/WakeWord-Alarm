@@ -4,25 +4,51 @@ import * as Speech from 'expo-speech';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { VOICE_MODES, VoiceModeId, speakWithVoiceMode } from '@/lib/voiceModes';
-import { getAccentVoices } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
+import { DeviceVoice, getAccentVoices } from '@/modules/wakeword-alarms/src/WakeWordAlarms';
 
 type Props = {
   value: VoiceModeId;
   onChange: (value: VoiceModeId) => void;
   voiceId?: string;
-  onVoiceChange: (id?: string) => void;
+  voiceLanguage?: string;
+  onVoiceChange: (id?: string, language?: string) => void;
   phrase: string;
   colors: any;
 };
-type VoiceChoice = { id: string; language: string; requiresNetwork?: boolean; quality?: number };
+type VoiceChoice = DeviceVoice;
+type LanguageChoice = { code: string; name: string; nativeName?: string; voices: number; offline: number; online: number };
 
 const ICONS: Record<VoiceModeId, keyof typeof Feather.glyphMap> = {
   gentle: 'wind', focused: 'target', energized: 'zap', urgent: 'alert-circle', deep: 'volume-1',
   coach: 'award', drill: 'activity', cheerful: 'sun', calm: 'cloud', robotic: 'cpu',
 };
 
-function accentName(language: string) {
+function baseLanguage(tag: string | undefined) {
+  return (tag || 'en').split(/[-_]/)[0].toLowerCase();
+}
+
+function intlName(code: string, type: 'language' | 'region') {
+  try {
+    const DisplayNames = (Intl as any).DisplayNames;
+    return DisplayNames ? (new DisplayNames(['en'], { type }).of(code) as string | undefined) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function languageName(code: string, voices: VoiceChoice[]) {
+  const sample = voices.find((voice) => baseLanguage(voice.language) === code && voice.languageName);
+  return sample?.languageName || intlName(code, 'language') || code.toUpperCase();
+}
+
+function accentName(language: string, voices: VoiceChoice[] = []) {
   const tag = language.replace(/_/g, '-').toLowerCase();
+  if (baseLanguage(tag) !== 'en') {
+    const sample = voices.find((voice) => voice.language.toLowerCase() === tag);
+    const region = sample?.regionName || intlName(tag.split('-')[1]?.toUpperCase() ?? '', 'region');
+    const name = languageName(baseLanguage(tag), voices);
+    return region ? `${name} · ${region}` : name;
+  }
   const regions: Record<string, string> = {
     'en-gb': 'British', 'en-us': 'American', 'en-ng': 'Nigerian', 'en-ke': 'Kenyan',
     'en-za': 'South African', 'en-gh': 'Ghanaian', 'en-au': 'Australian',
@@ -32,10 +58,12 @@ function accentName(language: string) {
   return regions[tag] || (tag === 'en' ? 'English' : `English · ${language}`);
 }
 
-export function VoiceModePicker({ value, onChange, voiceId, onVoiceChange, phrase, colors }: Props) {
+export function VoiceModePicker({ value, onChange, voiceId, voiceLanguage, onVoiceChange, phrase, colors }: Props) {
   const [voices, setVoices] = useState<VoiceChoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(false);
+  const [languageExpanded, setLanguageExpanded] = useState(false);
+  const [languageChoice, setLanguageChoice] = useState<string | null>(null);
   const [energyExpanded, setEnergyExpanded] = useState(false);
   const [activeAccent, setActiveAccent] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -47,7 +75,6 @@ export function VoiceModePicker({ value, onChange, voiceId, onVoiceChange, phras
       const found = Platform.OS === 'android'
         ? await getAccentVoices()
         : (await Speech.getAvailableVoicesAsync())
-            .filter((voice) => voice.language.toLowerCase().startsWith('en'))
             .map((voice) => ({ id: voice.identifier, language: voice.language }));
       setVoices(found);
     } catch {
@@ -58,10 +85,28 @@ export function VoiceModePicker({ value, onChange, voiceId, onVoiceChange, phras
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const filteredVoices = useMemo(() => voices.filter((voice) => connectionFilter === 'all' || (connectionFilter === 'online' ? voice.requiresNetwork === true : voice.requiresNetwork === false)), [voices, connectionFilter]);
-  const accents = useMemo(() => Array.from(new Set(filteredVoices.map((voice) => voice.language))).sort(), [filteredVoices]);
   const selected = voices.find((voice) => voice.id === voiceId);
+  const language = languageChoice ?? baseLanguage(selected?.language ?? voiceLanguage);
+  const languages = useMemo(() => {
+    const byCode = new Map<string, LanguageChoice>();
+    for (const voice of voices) {
+      const code = baseLanguage(voice.language);
+      const entry = byCode.get(code) ?? {
+        code, name: languageName(code, voices), nativeName: voice.nativeLanguageName, voices: 0, offline: 0, online: 0,
+      };
+      entry.voices += 1;
+      if (voice.requiresNetwork === false) entry.offline += 1;
+      if (voice.requiresNetwork === true) entry.online += 1;
+      byCode.set(code, entry);
+    }
+    return Array.from(byCode.values()).sort((a, b) => (a.code === 'en' ? -1 : b.code === 'en' ? 1 : a.name.localeCompare(b.name)));
+  }, [voices]);
+  const languageLabel = language === 'en' ? 'English' : languageName(language, voices);
+  const languageVoices = useMemo(() => voices.filter((voice) => baseLanguage(voice.language) === language), [voices, language]);
+  const filteredVoices = useMemo(() => languageVoices.filter((voice) => connectionFilter === 'all' || (connectionFilter === 'online' ? voice.requiresNetwork === true : voice.requiresNetwork === false)), [languageVoices, connectionFilter]);
+  const accents = useMemo(() => Array.from(new Set(filteredVoices.map((voice) => voice.language))).sort(), [filteredVoices]);
   const shownAccent = activeAccent && accents.includes(activeAccent) ? activeAccent : (selected && accents.includes(selected.language) ? selected.language : accents[0]);
+  const defaultLabel = language === 'en' ? 'US English default' : `Phone’s default ${languageLabel} voice`;
   const shownVoices = filteredVoices.filter((voice) => voice.language === shownAccent);
   const selectedIndex = selected ? voices.filter((voice) => voice.language === selected.language).findIndex((voice) => voice.id === selected.id) + 1 : 0;
 
@@ -71,10 +116,22 @@ export function VoiceModePicker({ value, onChange, voiceId, onVoiceChange, phras
       : 'Try another voice or check your phone’s text-to-speech settings.');
     try {
       await Speech.stop();
-      await speakWithVoiceMode(phrase.trim() || 'Good morning. It is time to wake up.', value, { onError: showError }, voice?.id, voice?.language);
+      // Never translated: the phrase is spoken exactly as typed, in the chosen voice's language.
+      await speakWithVoiceMode(phrase.trim() || (language === 'en' ? 'Good morning. It is time to wake up.' : languageLabel), value, { onError: showError }, voice?.id, voice?.language ?? (language === 'en' ? undefined : language));
     } catch {
       showError();
     }
+  };
+
+  const chooseLanguage = (code: string) => {
+    setLanguageChoice(code);
+    setActiveAccent(null);
+    setShowAll(false);
+    setConnectionFilter('all');
+    setLanguageExpanded(false);
+    // Switch to the phone's default voice for the new language unless the chosen voice already speaks it.
+    if (baseLanguage(selected?.language ?? voiceLanguage) !== code) onVoiceChange(undefined, code === 'en' ? undefined : code);
+    void Haptics.selectionAsync().catch(() => undefined);
   };
 
   const openVoiceSettings = async () => {
@@ -93,7 +150,55 @@ export function VoiceModePicker({ value, onChange, voiceId, onVoiceChange, phras
           <Text style={[styles.previewText, { color: colors.primary }]}>Listen</Text>
         </Pressable>
       </View>
-      <Text style={[styles.help, { color: colors.mutedForeground }]}>Choose an accent, then set the energy of your alarm.</Text>
+      <Text style={[styles.help, { color: colors.mutedForeground }]}>Choose a language and accent, then set the energy of your alarm.</Text>
+
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: languageExpanded }} testID="language-selector"
+        onPress={() => setLanguageExpanded(!languageExpanded)}
+        style={[styles.accentButton, { backgroundColor: colors.card, borderColor: colors.border, marginBottom: 10 }]}>
+        <View style={[styles.icon, { backgroundColor: colors.accent }]}><Feather name="message-circle" size={18} color={colors.primary} /></View>
+        <View style={styles.accentCopy}>
+          <Text style={[styles.accentLabel, { color: colors.foreground }]}>Language</Text>
+          <Text style={[styles.accentDetail, { color: colors.mutedForeground }]}>
+            {loading ? 'Finding your languages…' : `${languageLabel} · ${languageVoices.length} ${languageVoices.length === 1 ? 'voice' : 'voices'}${languageVoices.some((voice) => voice.requiresNetwork === false) ? ' · works offline' : languageVoices.length ? ' · needs internet' : ''}`}
+          </Text>
+        </View>
+        <Feather name={languageExpanded ? 'chevron-up' : 'chevron-down'} size={19} color={colors.mutedForeground} />
+      </Pressable>
+
+      {languageExpanded ? (
+        <View style={[styles.accentPanel, { backgroundColor: colors.card, borderColor: colors.border, marginTop: 0, marginBottom: 10 }]}>
+          <Text style={[styles.panelTitle, { color: colors.foreground }]}>Languages on this phone</Text>
+          <Text style={[styles.panelHelp, { color: colors.mutedForeground }]}>
+            These come from your phone’s speech engine, so the list and how natural each voice sounds depend on your phone. Missing a language? Add it in Voice settings, then refresh.
+          </Text>
+          {languages.map((item) => (
+            <Pressable key={item.code} accessibilityRole="radio" accessibilityState={{ selected: language === item.code }}
+              accessibilityLabel={`${item.name}, ${item.voices} voices`} onPress={() => chooseLanguage(item.code)}
+              style={[styles.voiceRow, { borderColor: colors.border, paddingVertical: 9 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.voiceName, { color: colors.foreground }]}>
+                  {item.name}{item.nativeName && item.nativeName.toLowerCase() !== item.name.toLowerCase() ? ` · ${item.nativeName}` : ''}
+                </Text>
+                <Text style={[styles.voiceConnection, { color: colors.mutedForeground }]}>
+                  {item.voices} {item.voices === 1 ? 'voice' : 'voices'}{Platform.OS === 'android' ? (item.offline ? ' · works offline' : ' · needs internet') : ''}
+                </Text>
+              </View>
+              {language === item.code ? <Feather name="check-circle" size={18} color={colors.primary} /> : null}
+            </Pressable>
+          ))}
+          {!loading && !languages.length ? <Text style={[styles.panelHelp, { color: colors.mutedForeground }]}>No voices found. Add one in your phone’s text-to-speech settings, then refresh.</Text> : null}
+          <View style={styles.panelActions}>
+            <Pressable accessibilityRole="button" onPress={() => void openVoiceSettings()}><Text style={[styles.actionText, { color: colors.primary }]}>Voice settings</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void refresh()}><Text style={[styles.actionText, { color: colors.primary }]}>Refresh voices</Text></Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {language !== 'en' ? (
+        <Text style={[styles.notice, { color: colors.mutedForeground, backgroundColor: colors.accent }]}>
+          WakeWord doesn’t translate. Your phrase is spoken exactly as you type it, so write it in {languageLabel}.
+        </Text>
+      ) : null}
 
       <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)}
         style={[styles.accentButton, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -101,7 +206,7 @@ export function VoiceModePicker({ value, onChange, voiceId, onVoiceChange, phras
         <View style={styles.accentCopy}>
           <Text style={[styles.accentLabel, { color: colors.foreground }]}>Accent & voice</Text>
           <Text style={[styles.accentDetail, { color: colors.mutedForeground }]}>
-            {loading ? 'Finding your voices…' : selected ? `${accentName(selected.language)} · Voice ${selectedIndex} · ${selected.requiresNetwork ? 'Online' : selected.requiresNetwork === false ? 'Offline' : 'Device voice'}` : voiceId ? 'Saved voice unavailable · using default' : 'US English default'}
+            {loading ? 'Finding your voices…' : selected ? `${accentName(selected.language, voices)} · Voice ${selectedIndex} · ${selected.requiresNetwork ? 'Online' : selected.requiresNetwork === false ? 'Offline' : 'Device voice'}` : voiceId ? 'Saved voice unavailable · using default' : defaultLabel}
           </Text>
         </View>
         <Feather name={expanded ? 'chevron-up' : 'chevron-down'} size={19} color={colors.mutedForeground} />
@@ -113,9 +218,9 @@ export function VoiceModePicker({ value, onChange, voiceId, onVoiceChange, phras
           <Text style={[styles.panelHelp, { color: colors.mutedForeground }]}>
             {Platform.OS === 'android' ? 'Tap play to hear a voice, then select it. Higher quality is rated by your phone. Online voices need internet; your alarm has a fallback tone.' : 'Tap play to hear a voice, then select it.'}
           </Text>
-          <Pressable accessibilityRole="radio" accessibilityState={{ selected: !voiceId }} onPress={() => onVoiceChange(undefined)}
+          <Pressable accessibilityRole="radio" accessibilityState={{ selected: !voiceId }} onPress={() => onVoiceChange(undefined, language === 'en' ? undefined : language)}
             style={[styles.voiceRow, { borderColor: colors.border }]}>
-            <Text style={[styles.voiceName, { color: colors.foreground }]}>US English default</Text>
+            <Text style={[styles.voiceName, { color: colors.foreground }]}>{defaultLabel}</Text>
             {!voiceId ? <Feather name="check-circle" size={18} color={colors.primary} /> : null}
           </Pressable>
           {Platform.OS === 'android' && voices.length ? (
@@ -135,20 +240,20 @@ export function VoiceModePicker({ value, onChange, voiceId, onVoiceChange, phras
                 {accents.map((accent) => (
                   <Pressable key={accent} accessibilityRole="button" onPress={() => { setActiveAccent(accent); setShowAll(false); }}
                     style={[styles.chip, { backgroundColor: shownAccent === accent ? colors.accent : colors.secondary, borderColor: shownAccent === accent ? colors.primary : colors.border }]}>
-                    <Text style={[styles.chipText, { color: colors.foreground }]}>{accentName(accent)}</Text>
+                    <Text style={[styles.chipText, { color: colors.foreground }]}>{accentName(accent, voices)}</Text>
                   </Pressable>
                 ))}
               </ScrollView>
               {shownVoices.slice(0, showAll ? undefined : 6).map((voice) => (
                 <View key={voice.id} style={[styles.voiceRow, { borderColor: colors.border }]}>
                   <Pressable accessibilityRole="radio" accessibilityState={{ selected: voiceId === voice.id }}
-                    accessibilityLabel={`Select ${accentName(voice.language)} voice ${voices.filter((item) => item.language === voice.language).findIndex((item) => item.id === voice.id) + 1}`}
-                    onPress={() => { onVoiceChange(voice.id); void Haptics.selectionAsync().catch(() => undefined); }}
+                    accessibilityLabel={`Select ${accentName(voice.language, voices)} voice ${voices.filter((item) => item.language === voice.language).findIndex((item) => item.id === voice.id) + 1}`}
+                    onPress={() => { onVoiceChange(voice.id, voice.language); void Haptics.selectionAsync().catch(() => undefined); }}
                     style={{ flex: 1, paddingVertical: 9 }}>
-                    <Text style={[styles.voiceName, { color: colors.foreground }]}>{accentName(voice.language)} · Voice {voices.filter((item) => item.language === voice.language).findIndex((item) => item.id === voice.id) + 1}</Text>
+                    <Text style={[styles.voiceName, { color: colors.foreground }]}>{accentName(voice.language, voices)} · Voice {voices.filter((item) => item.language === voice.language).findIndex((item) => item.id === voice.id) + 1}</Text>
                     <Text style={[styles.voiceConnection, { color: colors.mutedForeground }]}>{voice.requiresNetwork === true ? 'Online' : voice.requiresNetwork === false ? 'Offline' : 'Device voice'}{voice.quality && voice.quality >= 400 ? ' · Higher quality' : ''}{voiceId === voice.id ? ' · Selected' : ''}</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Preview ${accentName(voice.language)} voice ${voices.filter((item) => item.language === voice.language).findIndex((item) => item.id === voice.id) + 1}`}
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Preview ${accentName(voice.language, voices)} voice ${voices.filter((item) => item.language === voice.language).findIndex((item) => item.id === voice.id) + 1}`}
                     onPress={() => void preview(voice)} style={[styles.voicePlay, { backgroundColor: colors.accent }]}>
                     <Feather name="play" size={15} color={colors.primary} />
                     <Text style={[styles.previewText, { color: colors.primary }]}>Play</Text>
@@ -222,6 +327,7 @@ const styles = StyleSheet.create({
   voiceName: { fontSize: 13, fontWeight: '600', flex: 1 },
   panelActions: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginTop: 14 },
   actionText: { fontSize: 12, fontWeight: '700', paddingVertical: 6 },
+  notice: { fontSize: 12, lineHeight: 17, borderRadius: 12, paddingVertical: 9, paddingHorizontal: 12, marginBottom: 10, overflow: 'hidden' },
   energyLabel: { fontSize: 13, fontWeight: '700', marginTop: 18, marginBottom: 9 },
   row: { gap: 10, paddingRight: 16 },
   card: { width: 122, minHeight: 100, borderWidth: 1, borderRadius: 16, padding: 12 },

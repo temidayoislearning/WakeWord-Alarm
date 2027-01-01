@@ -49,6 +49,7 @@ class WakeWordAlarmAudioService : Service() {
     val mode = intent.getStringExtra("voiceMode") ?: "focused"
     val uri = intent.getStringExtra("recordingUri")
     val voiceId = intent.getStringExtra("voiceId")
+    val voiceLanguage = intent.getStringExtra("voiceLanguage")
     val channelId = "wakeword-voice-alarm"
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -74,7 +75,7 @@ class WakeWordAlarmAudioService : Service() {
     acquireWakeLock()
     requestAudioFocus()
     if (!uri.isNullOrBlank() && playRecording(uri)) return START_NOT_STICKY
-    startSpeech(mode, voiceId)
+    startSpeech(mode, voiceId, voiceLanguage)
     return START_NOT_STICKY
   }
 
@@ -95,7 +96,7 @@ class WakeWordAlarmAudioService : Service() {
     }
   }
 
-  private fun startSpeech(mode: String, voiceId: String?) {
+  private fun startSpeech(mode: String, voiceId: String?, voiceLanguage: String?) {
     val (rate, pitch, delay) = when (mode) {
       "gentle" -> Triple(0.78f, 1.04f, 1500L)
       "energized" -> Triple(1.10f, 1.08f, 650L)
@@ -114,6 +115,12 @@ class WakeWordAlarmAudioService : Service() {
       if (status != TextToSpeech.SUCCESS) { playFallback(); return@TextToSpeech }
       tts?.apply {
         language = Locale.US
+        // Speak in the language of the chosen voice. If that exact voice has since been removed,
+        // the engine's default voice for the same language is used instead of US English.
+        if (!voiceLanguage.isNullOrBlank()) {
+          val locale = Locale.forLanguageTag(voiceLanguage)
+          if (isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) language = locale
+        }
         // A selected online voice may need connectivity at alarm time.
         if (!voiceId.isNullOrBlank()) {
           val selected = voices?.firstOrNull {
@@ -231,13 +238,14 @@ class WakeWordAlarmAudioService : Service() {
   }
 }
 
-internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?) {
+internal fun startWakeWordAudio(context: Context, id: String, phrase: String, voiceMode: String?, recordingUri: String?, voiceId: String?, voiceLanguage: String? = null) {
   val intent = Intent(context, WakeWordAlarmAudioService::class.java).apply {
     putExtra("alarmId", id)
     putExtra("phrase", phrase)
     putExtra("voiceMode", voiceMode)
     putExtra("recordingUri", recordingUri)
     putExtra("voiceId", voiceId)
+    putExtra("voiceLanguage", voiceLanguage)
   }
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
 }

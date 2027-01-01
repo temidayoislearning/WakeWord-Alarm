@@ -32,8 +32,9 @@ class WakeWordAlarmsModule : Module() {
       val voiceMode = input["voiceMode"] as? String ?: "focused"
       val recordingUri = input["recordingUri"] as? String
       val voiceId = input["voiceId"] as? String ?: ""
+      val voiceLanguage = input["voiceLanguage"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).toString()).apply()
+        .putString(id, org.json.JSONObject().put("voiceMode", voiceMode).put("recordingUri", recordingUri ?: "").put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).toString()).apply()
       persist(context, id, hour, minute, phrase, normalizedDays, if (normalizedDays.isEmpty()) nextOccurrence(System.currentTimeMillis(), hour, minute, -1) else 0L)
       val allowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
       if (!allowed) {
@@ -108,10 +109,22 @@ class WakeWordAlarmsModule : Module() {
           handler.post {
             if (done.compareAndSet(false, true)) {
               val choices = if (status == TextToSpeech.SUCCESS) {
+                // Every language the phone's speech engine has, not just English. Names come from
+                // Android so they are correct for any language without a hand-written list.
                 engine?.voices?.filter {
-                  it.locale.language == "en" && (it.isNetworkConnectionRequired || it.features?.contains("notInstalled") != true)
+                  it.locale.language.isNotBlank() && (it.isNetworkConnectionRequired || it.features?.contains("notInstalled") != true)
                 }?.sortedWith(compareBy({ it.locale.toLanguageTag() }, { -it.quality }, { it.name }))
-                  ?.map { mapOf("id" to it.name, "language" to it.locale.toLanguageTag(), "requiresNetwork" to it.isNetworkConnectionRequired, "quality" to it.quality) } ?: emptyList()
+                  ?.map {
+                    mapOf(
+                      "id" to it.name,
+                      "language" to it.locale.toLanguageTag(),
+                      "requiresNetwork" to it.isNetworkConnectionRequired,
+                      "quality" to it.quality,
+                      "languageName" to it.locale.getDisplayLanguage(java.util.Locale.ENGLISH),
+                      "nativeLanguageName" to it.locale.getDisplayLanguage(it.locale),
+                      "regionName" to it.locale.getDisplayCountry(java.util.Locale.ENGLISH)
+                    )
+                  } ?: emptyList()
               } else emptyList()
               promise.resolve(choices)
               engine?.shutdown()
@@ -127,8 +140,9 @@ class WakeWordAlarmsModule : Module() {
       val mode = input["voiceMode"] as? String ?: "focused"
       val uri = input["recordingUri"] as? String ?: ""
       val voiceId = input["voiceId"] as? String ?: ""
+      val voiceLanguage = input["voiceLanguage"] as? String ?: ""
       context.getSharedPreferences("wakeword-audio-settings", Context.MODE_PRIVATE).edit()
-        .putString(id, org.json.JSONObject().put("voiceMode", mode).put("recordingUri", uri).put("voiceId", voiceId).toString()).apply()
+        .putString(id, org.json.JSONObject().put("voiceMode", mode).put("recordingUri", uri).put("voiceId", voiceId).put("voiceLanguage", voiceLanguage).toString()).apply()
     }
 
     AsyncFunction("startAlarmAudio") { input: Map<String, Any?> ->
@@ -136,7 +150,7 @@ class WakeWordAlarmsModule : Module() {
       val id = input["id"] as? String ?: return@AsyncFunction false
       val phrase = input["phrase"] as? String ?: "Wake up"
       try {
-        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String)
+        startWakeWordAudio(context, id, phrase, input["voiceMode"] as? String, input["recordingUri"] as? String, input["voiceId"] as? String, input["voiceLanguage"] as? String)
         true
       } catch (_: Exception) { false }
     }
