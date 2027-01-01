@@ -8,15 +8,6 @@ on:
       - "pnpm-workspace.yaml"
       - "package.json"
       - "artifacts/wakeword/**"
-  push:
-    branches:
-      - feat/wakeword-voice-loop
-    paths:
-      - ".github/workflows/wakeword-native.yml"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "package.json"
-      - "artifacts/wakeword/**"
   workflow_dispatch:
 
 concurrency:

@@ -2,11 +2,9 @@
 
 WakeWord is a mobile alarm app (Expo / React Native) that wakes the user by repeating a spoken custom phrase, or a recording of their own voice, until they hold Stop or tap Snooze. Android is the primary platform.
 
-Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT contain the native alarm module. The current app is a stack of draft PRs, to be merged in this order:
-1. PR #1 `feat/wakeword-voice-loop`: native Android and iOS alarms.
-2. PR #2 `fix/android-reliability`: reliability fixes and the phone checklist.
-3. PR #3 `feat/voice-language`: language picker.
-4. PR #4 `feat/layout-themes`: everything since. **The newest code, and where test APKs come from.**
+Repo: temidayoislearning/WakeWord-Alarm. Everything is on `main` since 1 January 2027, when the owner asked for it, before the phone tests were finished. PRs #1 to #4 hold the history. Do new work on a branch from `main`: CI builds a test APK and rings alarms with it on every push to a pull request.
+
+`README.md` and `docs/images/` are the project's front page on GitHub, for people who have never heard of the app. Keep its claims as careful as the rest: what was tested, and where.
 
 ## Where things are (all under `artifacts/wakeword`)
 - `app/index.tsx`: scheduling, ringing, stop and snooze logic, the ring screen, and which tab or overlay shows.
@@ -18,7 +16,7 @@ Repo: temidayoislearning/WakeWord-Alarm. `main` is the old app and does NOT cont
 - `lib/alarmNotifications.ts`: schedules an alarm and all its hidden parts; falls back to JS notifications when native alarms are unavailable.
 - `lib/`: `sleepIn` (later weekends), `sunriseGlow` (gradual wake), `earlyRing` (rain or snow), `nap`, `weather`, `windDown`, `routine`, `sleepLog` (stats), `bedtimeReminders`, `voiceModes`.
 - `modules/wakeword-alarms/`: local Expo module. Android Kotlin: `WakeWordAlarmsModule.kt` (JS API), `WakeWordAlarmReceiver.kt` (alarm fires, restore after restart), `WakeWordAlarmAudioService.kt` (foreground service that sounds), `Ringing.kt` (what is sounding now), `WakeWordAlarmsPackage.kt` (ring screen over the lock screen), `SunriseGlowActivity.kt`, `SoftSurf.kt`, `WeatherLine.kt`. iOS Swift uses AlarmKit (iOS 26.1+).
-- `components/SettingsPanel.tsx` (behind the gear on home): colours, privacy policy, version with its build number (100 and up for test APKs, 1000 and up for Play). `lib/about.ts` holds the links. `PRIVACY.md` is the policy Google Play and the app link to, on `main`. Until the PRs are merged it is on both `main` and the feature branch: change it in both whenever the app sends or keeps something new.
+- `components/SettingsPanel.tsx` (behind the gear on home): colours, privacy policy, version with its build number (100 and up for test APKs, 1000 and up for Play). `lib/about.ts` holds the links. `PRIVACY.md` is the policy Google Play and the app link to, on `main`. Change it whenever the app sends or keeps something new, before that version reaches anyone.
 - `plugins/withWakeWordNativeAlarms.js`: manifest permissions, service, receivers, glow screen. `NATIVE_ALARMS.md`: platform notes.
 - `scripts/ring_check.py`: rings real alarms on an emulator. `scripts/store_pictures.py`: photographs the app for its Play Store page. `scripts/sign_bundle.sh`: signs a store bundle. `DEVICE_TESTING.md`: what has and hasn't been tested on a real phone.
 
@@ -74,9 +72,8 @@ The first layout put every feature on one page: 76 things to tap for a single al
 
 ## Next work
 1. Run `DEVICE_TESTING.md` on a real phone and fix what fails.
-2. Merge the PRs in order once the phone tests pass.
-3. Publish: the user has a launch kit (store texts, pictures, answers to Play's questions). Still needed: a public contact address (then set `SUPPORT_EMAIL` in `lib/about.ts`), and 12 testers for 14 days if the Play account is a new personal one. Ads, subscriptions or a price would need a paid weather plan.
-4. Replace the placeholder `replit.md` with real project notes.
+2. Publish: the user has a launch kit (store texts, pictures, answers to Play's questions). Still needed: a public contact address (then set `SUPPORT_EMAIL` in `lib/about.ts`), and 12 testers for 14 days if the Play account is a new personal one. Ads, subscriptions or a price would need a paid weather plan.
+3. Replace the placeholder `replit.md` with real project notes.
 
 ## Working style
 Explain tradeoffs, challenge weak assumptions, separate confirmed behavior from plans, and keep the existing design and features. Do not rebuild the app from scratch.
