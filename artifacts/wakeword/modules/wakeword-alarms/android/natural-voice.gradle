@@ -1,0 +1,68 @@
+// Puts the natural voices into the app: the speech engine and the voice model (see ../NOTICE.md).
+// Together they are about 170 MB, too big for git, so they are downloaded once per machine and
+// checked against the hashes below. A changed or damaged file fails the build.
+import java.security.MessageDigest
+
+def releases = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+def engine = [
+  url: "$releases/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar",
+  sha256: '0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087',
+]
+def model = [
+  url: "$releases/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+  sha256: '82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427',
+]
+[engine, model].each { it.file = new File(gradle.gradleUserHomeDir, "caches/wakeword-natural-voice/${it.url.tokenize('/').last()}") }
+
+def sha256Of = { File file ->
+  def digest = MessageDigest.getInstance('SHA-256')
+  file.eachByte(1 << 20) { buffer, length -> digest.update(buffer, 0, length) }
+  digest.digest().encodeHex().toString()
+}
+
+def fetch = tasks.register('fetchNaturalVoice') {
+  outputs.files(engine.file, model.file)
+  // Checked every time: the files live outside the project, where anything could have changed them.
+  outputs.upToDateWhen { [engine, model].every { it.file.exists() && sha256Of(it.file) == it.sha256 } }
+  doLast {
+    [engine, model].each { item ->
+      if (item.file.exists() && sha256Of(item.file) == item.sha256) return
+      item.file.parentFile.mkdirs()
+      def part = new File(item.file.path + '.part')
+      logger.lifecycle("Downloading ${item.url}")
+      new URL(item.url).withInputStream { input -> part.withOutputStream { it << input } }
+      def actual = sha256Of(part)
+      if (actual != item.sha256) throw new GradleException("${item.url} is not the expected file: its SHA-256 is $actual")
+      if (!part.renameTo(item.file)) throw new GradleException("Could not save ${item.file}")
+    }
+  }
+}
+
+def modelFolder = layout.buildDirectory.dir('natural-voice/assets')
+def unpackModel = tasks.register('unpackNaturalVoiceModel', Sync) {
+  dependsOn fetch
+  from({ tarTree(resources.bzip2(model.file)) }) {
+    include '**/*.onnx', '**/*.bin', '**/tts.json'
+    eachFile { path = "natural-voice/$name" }
+    includeEmptyDirs = false
+  }
+  into modelFolder
+}
+
+def engineFolder = layout.buildDirectory.dir('natural-voice/engine')
+def unpackEngine = tasks.register('unpackNaturalVoiceEngine', Sync) {
+  dependsOn fetch
+  from({ zipTree(engine.file) }) {
+    include 'classes.jar', 'jni/arm64-v8a/**', 'jni/x86_64/**'
+  }
+  into engineFolder
+}
+
+android.sourceSets.main {
+  assets.srcDir(modelFolder.get().asFile)
+  jniLibs.srcDir(new File(engineFolder.get().asFile, 'jni'))
+}
+dependencies {
+  implementation files(new File(engineFolder.get().asFile, 'classes.jar')) { builtBy unpackEngine }
+}
+tasks.named('preBuild').configure { dependsOn unpackModel, unpackEngine }

@@ -1,10 +1,11 @@
+import React from 'react';
 import { Platform, ScrollView, ScrollViewProps } from 'react-native';
 import {
   KeyboardAwareScrollView,
   KeyboardAwareScrollViewProps,
 } from 'react-native-keyboard-controller';
 
-type Props = KeyboardAwareScrollViewProps & ScrollViewProps;
+type Props = KeyboardAwareScrollViewProps & ScrollViewProps & { ref?: React.Ref<ScrollView> };
 
 export function KeyboardAwareScrollViewCompat({
   children,
@@ -24,7 +25,7 @@ export function KeyboardAwareScrollViewCompat({
   return (
     <KeyboardAwareScrollView
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-      {...props}
+      {...(props as KeyboardAwareScrollViewProps)}
     >
       {children}
     </KeyboardAwareScrollView>

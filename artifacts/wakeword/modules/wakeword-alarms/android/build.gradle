@@ -16,4 +16,9 @@ android {
 
 dependencies {
   implementation 'androidx.core:core-ktx:1.17.0'
+  // Translates an alarm's words on the phone (Translate.kt). About 7 MB to download, plus each language.
+  implementation 'com.google.mlkit:translate:17.0.3'
+  implementation 'com.google.mlkit:language-id:17.0.6'
 }
+
+apply from: 'natural-voice.gradle'
